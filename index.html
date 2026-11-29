@@ -330,7 +330,7 @@
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-800">
                 <div>
                     <h2 class="text-base font-bold text-slate-900 dark:text-white">Master Budget & Alokasi Pos</h2>
-                    <p class="text-xs text-slate-500 dark:text-slate-400">Pantau batas pengeluaran bulanan terhadap realisasi Buku Besar</p>
+                    <p class="text-xs text-slate-500 dark:text-slate-400">Pantau batas pengeluaran bulanan terhadap realisasi Buku Besar (tersinkron otomatis dengan sheet Master Budget)</p>
                 </div>
                 <button onclick="openModal('modal-budget')" class="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium flex items-center gap-1.5 self-start sm:self-auto shadow-sm">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
@@ -844,15 +844,15 @@
             const calcPureExpense = periodTxs.filter(t => t.type === 'EXPENSE').reduce((sum, t) => sum + Math.abs(Number(t.amount) || 0), 0);
 
             const pureIncome = (isAllPeriod && sheetKpi.pureIncome !== null && sheetKpi.pureIncome !== undefined)
-                ? sheetKpi.pureIncome
-                : calcPureIncome;
-            const pureExpense = (isAllPeriod && sheetKpi.pureExpense !== null && sheetKpi.pureExpense !== undefined)
-                ? sheetKpi.pureExpense
-                : calcPureExpense;
-            const netCashflow = pureIncome - pureExpense;
+                    const netCashflow = pureIncome - pureExpense;
 
-            const activeClaims = appState.claims.filter(c => c.status === 'PENDING');
-            const totalClaimAmt = activeClaims.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+            const periodFilterVal = document.getElementById('period-filter').value;
+            const activeClaims = appState.claims.filter(c => {
+                const isPending = c.status === 'PENDING';
+                const matchPeriod = periodFilterVal === 'ALL' || !c.date || c.date.startsWith(periodFilterVal);
+                return isPending && matchPeriod;
+            });
+            const totalClaimAmt = activeClaims.reduce((sum, c) => sum + Math.abs(Number(c.amount) || 0), 0);
 
             document.getElementById('kpi-total-balance').textContent = formatIDR(totalBalance);
             document.getElementById('kpi-pure-income').textContent = formatIDR(pureIncome);
@@ -1048,11 +1048,23 @@
             const periodTxs = getFilteredTransactions().filter(t => t.type === 'EXPENSE');
             const grid = document.getElementById('budget-grid');
 
-            grid.innerHTML = appState.budgets.map(b => {
-                const spent = periodTxs.filter(t => t.category.toLowerCase() === b.category.toLowerCase()).reduce((sum, t) => sum + Math.abs(Number(t.amount) || 0), 0);
-                const pct = b.limit > 0 ? Math.min(Math.round((spent / b.limit) * 100), 100) : 0;
-                const rawPct = b.limit > 0 ? Math.round((spent / b.limit) * 100) : 0;
-                const remaining = b.limit - spent;
+            // Gabungkan kategori dari Master Budget dengan kategori pengeluaran aktual di Buku Besar jika belum terdaftar
+            const budgetList = [...appState.budgets];
+            periodTxs.forEach(t => {
+                const cat = (t.category || '').trim();
+                if (cat && !budgetList.some(b => b.category.toLowerCase() === cat.toLowerCase())) {
+                    budgetList.push({ category: cat, limit: 0 });
+                }
+            });
+
+            grid.innerHTML = budgetList.map(b => {
+                const spent = periodTxs
+                    .filter(t => (t.category || '').trim().toLowerCase() === b.category.trim().toLowerCase())
+                    .reduce((sum, t) => sum + Math.abs(Number(t.amount) || 0), 0);
+                const limit = Number(b.limit) || 0;
+                const pct = limit > 0 ? Math.min(Math.round((spent / limit) * 100), 100) : (spent > 0 ? 100 : 0);
+                const rawPct = limit > 0 ? Math.round((spent / limit) * 100) : (spent > 0 ? 100 : 0);
+                const remaining = limit - spent;
 
                 let barColor = 'bg-emerald-500';
                 if (rawPct >= 100) barColor = 'bg-rose-500';
@@ -1074,14 +1086,14 @@
                             </div>
                             <div>
                                 <span class="text-slate-400">Batas:</span>
-                                <span class="font-semibold text-slate-700 dark:text-slate-200 ml-1">${formatIDR(b.limit)}</span>
+                                <span class="font-semibold text-slate-700 dark:text-slate-200 ml-1">${formatIDR(limit)}</span>
                             </div>
                         </div>
                         <div class="pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center text-[11px]">
                             <span class="${remaining < 0 ? 'text-rose-600 font-semibold' : 'text-slate-500'}">
                                 ${remaining < 0 ? `Overbudget ${formatIDR(Math.abs(remaining))}` : `Sisa anggaran: ${formatIDR(remaining)}`}
                             </span>
-                            <button onclick="editBudgetPrompt('${b.category}', ${b.limit})" class="text-brand-600 dark:text-brand-400 hover:underline font-medium">Edit</button>
+                            <button onclick="editBudgetPrompt('${b.category.replace(/'/g, "\\'")}', ${limit})" class="text-brand-600 dark:text-brand-400 hover:underline font-medium">Edit</button>
                         </div>
                     </div>
                 `;
@@ -1090,13 +1102,19 @@
 
         function renderClaims() {
             const tbody = document.getElementById('claims-table-body');
-            if (appState.claims.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="7" class="py-10 text-center text-slate-400">Belum ada catatan piutang atau dana talangan.</td></tr>`;
+            const periodFilterVal = document.getElementById('period-filter').value;
+            const filteredClaims = appState.claims.filter(c => {
+                if (periodFilterVal === 'ALL' || !c.date) return true;
+                return c.date.startsWith(periodFilterVal);
+            });
+
+            if (filteredClaims.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="py-10 text-center text-slate-400">Belum ada catatan piutang atau dana talangan pada periode ini.</td></tr>`;
                 return;
             }
 
-            tbody.innerHTML = appState.claims.map(c => {
-                const accName = appState.accounts.find(a => a.id === c.accountId)?.name || '-';
+            tbody.innerHTML = filteredClaims.map(c => {
+                const accName = appState.accounts.find(a => a.id === c.accountId)?.name || c.accountName || '-';
                 const isPaid = c.status === 'PAID';
                 return `
                     <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
@@ -1104,7 +1122,7 @@
                         <td class="py-3.5 px-4 font-semibold text-slate-800 dark:text-slate-100">${c.person}</td>
                         <td class="py-3.5 px-4 text-slate-600 dark:text-slate-300">${c.desc}</td>
                         <td class="py-3.5 px-4 text-slate-500 dark:text-slate-400">${accName}</td>
-                        <td class="py-3.5 px-4 text-right font-bold text-slate-900 dark:text-white">${formatIDR(c.amount)}</td>
+                        <td class="py-3.5 px-4 text-right font-bold text-slate-900 dark:text-white">${formatIDR(Math.abs(Number(c.amount) || 0))}</td>
                         <td class="py-3.5 px-4 text-center">
                             <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${isPaid ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400' : 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400'}">
                                 ${isPaid ? 'Lunas' : 'Belum Cair'}
@@ -1358,208 +1376,25 @@
             }
             saveState();
             closeModal('modal-budget');
-            showToast('Target budget disimpan');
+            showToast('Target budget disimpan & disinkronkan!');
+            pushBudgetToGoogleSheets(cat, limit);
         }
 
-        // ==================== RESET DATA ====================
-        function openResetConfirm() {
-            openModal('modal-reset');
-        }
-
-        function executeResetData() {
-            appState.transactions = [];
-            appState.claims = [];
-            appState.accounts.forEach(acc => {
-                acc.initialBalance = 0;
-                acc.sheetExactBalance = 0;
-            });
-            appState.sheetSummary = { totalBalance: 0, pureIncome: null, pureExpense: null };
-            saveState();
-            closeModal('modal-reset');
-            showToast('Seluruh data lokal berhasil dikosongkan ke Rp0');
-        }
-
-        // ==================== CSV EXPORT & IMPORT ====================
-        function exportToCSV() {
-            const headers = ['ID_Transaksi', 'Tanggal', 'Tipe', 'Kategori', 'Keterangan', 'Rekening_Asal', 'Rekening_Tujuan', 'Debit', 'Kredit', 'Mutasi'];
-            const rows = appState.transactions.map(t => {
-                const acc = appState.accounts.find(a => a.id === t.accountId)?.name || '';
-                const toAcc = t.toAccountId ? (appState.accounts.find(a => a.id === t.toAccountId)?.name || '') : '';
-                const absAmt = Math.abs(Number(t.amount) || 0);
-                const debit = t.type === 'INCOME' || (t.type === 'ADJUSTMENT' && t.amount > 0) ? absAmt : 0;
-                const kredit = t.type === 'EXPENSE' || t.type === 'CLAIM' || (t.type === 'ADJUSTMENT' && t.amount < 0) ? absAmt : 0;
-                const mutasi = t.type === 'TRANSFER' ? absAmt : 0;
-                return [t.id, t.date, t.type, `"${t.category}"`, `"${t.desc}"`, `"${acc}"`, `"${toAcc}"`, debit, kredit, mutasi].join(',');
-            });
-
-            const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
-            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-            const link = document.createElement('a');
-            link.href = URL.createObjectURL(blob);
-            link.download = `FinTrack_2027_Buku_Besar_${new Date().toISOString().slice(0, 10)}.csv`;
-            link.click();
-            showToast('File CSV Buku Besar diunduh!');
-        }
-
-        function handleCSVImport(e) {
-            const files = Array.from(e.target.files || []);
-            if (files.length === 0) return;
-
-            let totalImported = 0;
-            let processedFiles = 0;
-
-            files.forEach(file => {
-                const reader = new FileReader();
-                reader.onload = function(evt) {
-                    const text = evt.target.result;
-                    const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
-                    if (lines.length < 2) {
-                        processedFiles++;
-                        return;
-                    }
-
-                    const firstLine = lines[0];
-                    const commaCount = (firstLine.match(/,/g) || []).length;
-                    const semiCount = (firstLine.match(/;/g) || []).length;
-                    const delimiter = semiCount > commaCount ? ';' : ',';
-
-                    const parseLine = (line) => {
-                        const result = [];
-                        let cur = '';
-                        let inQuotes = false;
-                        for (let i = 0; i < line.length; i++) {
-                            const ch = line[i];
-                            if (ch === '"') {
-                                inQuotes = !inQuotes;
-                            } else if (ch === delimiter && !inQuotes) {
-                                result.push(cur.trim());
-                                cur = '';
-                            } else {
-                                cur += ch;
-                            }
-                        }
-                        result.push(cur.trim());
-                        return result;
-                    };
-
-                    let headerIdx = 0;
-                    let colMap = { id: 0, date: 1, type: 2, cat: 3, desc: 4, accFrom: 5, accTo: 6, debit: 7, kredit: 8, mutasi: 9 };
-
-                    for (let i = 0; i < Math.min(lines.length, 6); i++) {
-                        const headers = parseLine(lines[i]).map(h => h.toLowerCase());
-                        if (headers.some(h => h.includes('tanggal') || h.includes('date'))) {
-                            headerIdx = i;
-                            headers.forEach((h, idx) => {
-                                if (h.includes('id_transaksi') || h === 'no') colMap.id = idx;
-                                else if (h.includes('tanggal') || h.includes('date')) colMap.date = idx;
-                                else if (h.includes('tipe')) colMap.type = idx;
-                                else if (h.includes('kategori') || h.includes('pos')) colMap.cat = idx;
-                                else if (h.includes('deskripsi') || h.includes('keterangan')) colMap.desc = idx;
-                                else if (h.includes('sumber dana') || h.includes('rekening_asal') || h === 'rekening') colMap.accFrom = idx;
-                                else if (h.includes('rekening_tujuan') || h === 'tujuan') colMap.accTo = idx;
-                                else if (h.includes('debit') || h.includes('masuk')) colMap.debit = idx;
-                                else if (h.includes('kredit') || h.includes('keluar')) colMap.kredit = idx;
-                                else if (h.includes('mutasi')) colMap.mutasi = idx;
-                            });
-                            break;
-                        }
-                    }
-
-                    for (let i = headerIdx + 1; i < lines.length; i++) {
-                        const cols = parseLine(lines[i]);
-                        const dateVal = parseFlexibleDate(cols[colMap.date]);
-                        if (!dateVal) continue;
-
-                        const rawType = (cols[colMap.type] || 'EXPENSE').toUpperCase().trim();
-                        const category = cols[colMap.cat] || 'Umum';
-                        const desc = cols[colMap.desc] || category;
-                        const accFrom = cols[colMap.accFrom] || '';
-                        const accTo = cols[colMap.accTo] || '';
-                        const debit = parseIDRNumber(cols[colMap.debit]);
-                        const kredit = parseIDRNumber(cols[colMap.kredit]);
-                        const mutasi = parseIDRNumber(cols[colMap.mutasi]);
-
-                        let type = 'EXPENSE';
-                        let amount = kredit > 0 ? kredit : debit;
-
-                        if (rawType === 'TRANSFER' || category.toLowerCase().includes('transfer')) {
-                            type = 'TRANSFER';
-                            amount = mutasi > 0 ? mutasi : (debit > 0 ? debit : -kredit);
-                        } else if (rawType === 'ADJUSTMENT' || category.toLowerCase().includes('koreksi')) {
-                            type = 'ADJUSTMENT';
-                            amount = debit > 0 ? debit : -kredit;
-                        } else if (rawType === 'INCOME' || rawType.includes('MASUK')) {
-                            type = 'INCOME';
-                            amount = debit > 0 ? debit : kredit;
-                        } else if (rawType === 'CLAIM' || rawType.includes('TALANGAN')) {
-                            type = 'CLAIM';
-                            amount = kredit > 0 ? kredit : debit;
-                        } else {
-                            type = 'EXPENSE';
-                            amount = kredit > 0 ? kredit : debit;
-                        }
-
-                        if (amount === 0) continue;
-
-                        appState.transactions.push({
-                            id: 'imp_' + Date.now() + '_' + i + '_' + Math.random().toString(36).slice(2, 5),
-                            rowNumber: i + 1,
-                            date: dateVal,
-                            type,
-                            category,
-                            desc,
-                            accountId: resolveAccountByName(accFrom),
-                            toAccountId: (type === 'TRANSFER' && accTo && accTo !== '-') ? resolveAccountByName(accTo) : null,
-                            amount
-                        });
-                        totalImported++;
-                    }
-
-                    processedFiles++;
-                    if (processedFiles === files.length) {
-                        saveState();
-                        showToast(`${totalImported} transaksi berhasil diimpor!`);
-                    }
-                };
-                reader.readAsText(file);
-            });
-            e.target.value = '';
-        }
-
-        function handlePeriodChange() {
-            renderDashboard();
-            renderLedger();
-            renderBudgets();
-        }
-
-        function toggleTheme() {
-            document.documentElement.classList.toggle('dark');
-            localStorage.setItem('fintrack_theme', document.documentElement.classList.contains('dark') ? 'dark' : 'light');
-            renderDashboard();
-        }
-
-        // ==================== GOOGLE SHEETS AUTO-SYNC ENGINE ====================
-        function updateSyncIndicator(status, text) {
-            const dot = document.getElementById('sync-status-dot');
-            const label = document.getElementById('sync-status-label');
-            const lastText = document.getElementById('gs-last-sync-text');
-            if (!dot || !label) return;
-
-            if (status === 'connected') {
-                dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
-                label.textContent = text || 'Auto-Sync ON';
-                if (lastText && text) lastText.textContent = 'Status: ' + text;
-            } else if (status === 'syncing') {
-                dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-ping';
-                label.textContent = 'Syncing...';
-            } else if (status === 'error') {
-                dot.className = 'w-2 h-2 rounded-full bg-rose-500';
-                label.textContent = 'Sync Error';
-                if (lastText && text) lastText.textContent = 'Error: ' + text;
-            } else {
-                dot.className = 'w-2 h-2 rounded-full bg-slate-400';
-                label.textContent = 'Auto Sync';
-                if (lastText) lastText.textContent = 'Status: Belum terhubung ke Google Sheets';
+        async function pushBudgetToGoogleSheets(category, limit) {
+            const url = getActiveGsUrl();
+            if (!url) return;
+            try {
+                await fetch(url, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({
+                        action: 'UPDATE_BUDGET',
+                        budget: { category, limit }
+                    })
+                });
+            } catch (err) {
+                console.error('Budget push error:', err);
             }
         }
 
@@ -1659,6 +1494,23 @@
                         appState.sheetSummary = result.dashboardKpi;
                     }
 
+                    // Sinkronkan batas anggaran (Master Budget) dari sheet "Master Budget" jika tersedia
+                    if (Array.isArray(result.budgetsFromSheet) && result.budgetsFromSheet.length > 0) {
+                        const syncedBudgets = [];
+                        result.budgetsFromSheet.forEach(sb => {
+                            const catName = String(sb.category || '').trim();
+                            const limitVal = parseIDRNumber(sb.limit);
+                            if (catName && !catName.toLowerCase().includes('total')) {
+                                syncedBudgets.push({ category: catName, limit: limitVal });
+                            }
+                        });
+                        if (syncedBudgets.length > 0) {
+                            appState.budgets = syncedBudgets;
+                        }
+                    }
+
+                    const syncedClaims = [];
+
                     rawRows.forEach((row, idx) => {
                         if (idx <= headerRowIdx) return;
                         const cols = Object.keys(row).filter(k => k.startsWith('col')).map(k => row[k]);
@@ -1690,7 +1542,7 @@
                         } else if (rawType === 'INCOME' || rawType.includes('MASUK')) {
                             txType = 'INCOME';
                             amountVal = debitVal > 0 ? debitVal : kreditVal;
-                        } else if (rawType === 'CLAIM' || rawType.includes('TALANGAN')) {
+                        } else if (rawType === 'CLAIM' || rawType.includes('TALANGAN') || rawType.includes('PIUTANG') || categoryVal.toLowerCase().includes('talangan') || categoryVal.toLowerCase().includes('claim')) {
                             txType = 'CLAIM';
                             amountVal = kreditVal > 0 ? kreditVal : debitVal;
                         } else {
@@ -1700,6 +1552,8 @@
 
                         if (amountVal === 0) return;
 
+                        const resolvedAccId = resolveAccountByName(accFromName);
+
                         syncedTransactions.push({
                             id: `nov26_row_${row.rowNumber || idx}_${txId}`,
                             rowNumber: row.rowNumber || idx,
@@ -1707,11 +1561,67 @@
                             type: txType,
                             category: categoryVal,
                             desc: descVal,
-                            accountId: resolveAccountByName(accFromName),
+                            accountId: resolvedAccId,
                             toAccountId: (txType === 'TRANSFER' && accToName && accToName !== '-') ? resolveAccountByName(accToName) : null,
                             amount: amountVal
                         });
+
+                        // Ekstrak otomatis baris bertipe CLAIM / Talangan dari Buku Besar ke daftar Piutang & Claim
+                        if (txType === 'CLAIM') {
+                            let personName = 'Pihak Terkait';
+                            let cleanDesc = descVal;
+                            if (descVal.includes(':')) {
+                                const parts = descVal.split(':');
+                                personName = parts[0].trim();
+                                cleanDesc = parts.slice(1).join(':').trim() || descVal;
+                            } else if (descVal.includes('-')) {
+                                const parts = descVal.split('-');
+                                personName = parts[0].trim();
+                                cleanDesc = parts.slice(1).join('-').trim() || descVal;
+                            }
+                            syncedClaims.push({
+                                id: `clm_nov26_${row.rowNumber || idx}_${txId}`,
+                                date: dateVal,
+                                person: personName,
+                                desc: cleanDesc,
+                                amount: Math.abs(amountVal),
+                                accountId: resolvedAccId,
+                                status: 'PENDING'
+                            });
+                        }
                     });
+
+                    // Jika sheet "Tracker Piutang & Claim" tersedia langsung dari Apps Script, prioritaskan data tersebut
+                    if (Array.isArray(result.claimsFromSheet) && result.claimsFromSheet.length > 0) {
+                        const sheetClaims = result.claimsFromSheet.map((sc, idx) => {
+                            const parsedDate = parseFlexibleDate(String(sc.date || '')) || '2026-11-01';
+                            const rawStatus = String(sc.status || '').toUpperCase();
+                            const isPaid = rawStatus.includes('LUNAS') || rawStatus.includes('PAID') || rawStatus.includes('SELESAI') || rawStatus.includes('CAIR');
+                            return {
+                                id: `clm_sheet_${idx}_${sc.id || idx}`,
+                                date: parsedDate,
+                                person: String(sc.person || 'Pihak Terkait').trim(),
+                                desc: String(sc.desc || '-').trim(),
+                                amount: Math.abs(parseIDRNumber(sc.amount)),
+                                accountId: resolveAccountByName(sc.accountName || ''),
+                                accountName: sc.accountName || '-',
+                                status: isPaid ? 'PAID' : 'PENDING'
+                            };
+                        }).filter(c => c.amount > 0);
+
+                        if (sheetClaims.length > 0) {
+                            appState.claims = sheetClaims;
+                        } else if (syncedClaims.length > 0) {
+                            appState.claims = syncedClaims;
+                        }
+                    } else if (syncedClaims.length > 0) {
+                        // Pertahankan status PAID jika sudah ditandai lunas secara lokal
+                        const paidDescSet = new Set(appState.claims.filter(c => c.status === 'PAID').map(c => `${c.date}_${c.desc}`));
+                        appState.claims = syncedClaims.map(c => ({
+                            ...c,
+                            status: paidDescSet.has(`${c.date}_${c.desc}`) ? 'PAID' : 'PENDING'
+                        }));
+                    }
 
                     appState.transactions = syncedTransactions;
                     saveState();
