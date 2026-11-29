@@ -585,6 +585,8 @@
         // ==================== STATE & DEFAULT DATA ====================
         const STORAGE_KEY = 'fintrack_2027_ledger_v3';
         const GS_URL_KEY = 'fintrack_2027_gs_url';
+        // URL Web App Google Apps Script permanen agar langsung Auto-Sync tanpa setting ulang
+        const DEFAULT_GS_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbz-PLACEHOLDER-UNTUK-DEPLOY-ANDA/exec';
         let expenseChartInstance = null;
         let isSyncingNow = false;
         let autoSyncInterval = null;
@@ -1146,8 +1148,15 @@
             document.getElementById(id).classList.remove('hidden');
             if (id === 'modal-account') renderAccountManageList();
             if (id === 'modal-sync') {
-                document.getElementById('gs-webhook-url').value = localStorage.getItem(GS_URL_KEY) || '';
+                document.getElementById('gs-webhook-url').value = getActiveGsUrl();
             }
+        }
+
+        function getActiveGsUrl() {
+            const saved = localStorage.getItem(GS_URL_KEY);
+            if (saved && saved.startsWith('https://script.google.com/')) return saved;
+            if (DEFAULT_GS_WEBAPP_URL && !DEFAULT_GS_WEBAPP_URL.includes('PLACEHOLDER')) return DEFAULT_GS_WEBAPP_URL;
+            return '';
         }
 
         function closeModal(id) {
@@ -1575,7 +1584,7 @@
         }
 
         async function initSheetSchema() {
-            const url = localStorage.getItem(GS_URL_KEY);
+            const url = getActiveGsUrl();
             if (!url) {
                 showToast('Simpan URL Web App terlebih dahulu!', 'error');
                 return;
@@ -1596,7 +1605,7 @@
         }
 
         async function pullFromGoogleSheets(notifyUser = false) {
-            const url = localStorage.getItem(GS_URL_KEY);
+            const url = getActiveGsUrl();
             if (!url || isSyncingNow) return;
 
             isSyncingNow = true;
@@ -1725,7 +1734,7 @@
         }
 
         async function pushTransactionToGoogleSheets(tx) {
-            const url = localStorage.getItem(GS_URL_KEY);
+            const url = getActiveGsUrl();
             if (!url) return;
 
             const accName = appState.accounts.find(a => a.id === tx.accountId)?.name || '-';
@@ -1764,7 +1773,7 @@
         }
 
         async function deleteTransactionFromGoogleSheets(tx) {
-            const url = localStorage.getItem(GS_URL_KEY);
+            const url = getActiveGsUrl();
             if (!url) return;
 
             const rawId = String(tx.id || '');
@@ -1789,7 +1798,7 @@
 
         function startAutoSyncScheduler() {
             if (autoSyncInterval) clearInterval(autoSyncInterval);
-            const url = localStorage.getItem(GS_URL_KEY);
+            const url = getActiveGsUrl();
             if (!url) {
                 updateSyncIndicator('disconnected');
                 return;
@@ -1803,13 +1812,13 @@
         }
 
         document.addEventListener('visibilitychange', () => {
-            if (!document.hidden && localStorage.getItem(GS_URL_KEY)) {
+            if (!document.hidden && getActiveGsUrl()) {
                 pullFromGoogleSheets(false);
             }
         });
 
         window.addEventListener('focus', () => {
-            if (localStorage.getItem(GS_URL_KEY)) {
+            if (getActiveGsUrl()) {
                 pullFromGoogleSheets(false);
             }
         });
@@ -1821,9 +1830,12 @@
             }
             refreshAllViews();
 
-            if (localStorage.getItem(GS_URL_KEY)) {
+            if (getActiveGsUrl()) {
                 startAutoSyncScheduler();
                 pullFromGoogleSheets(false);
+            } else {
+                // Buka modal koneksi otomatis jika URL Google Sheets belum terpasang sama sekali
+                openModal('modal-sync');
             }
         };
     </script>
