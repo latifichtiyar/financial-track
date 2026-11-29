@@ -183,9 +183,10 @@
             <div>
                 <div class="flex items-center justify-between mb-3">
                     <h2 class="font-display font-bold text-base text-slate-800 dark:text-slate-100">Saldo Per Rekening & Dompet</h2>
-                    <button onclick="openAccountModal()" class="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1">
-                        <i data-lucide="settings-2" class="w-3.5 h-3.5"></i> Atur Rekening
-                    </button>
+                    <span id="sync-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+                    <i data-lucide="cloud" class="w-4 h-4 text-brand-600 dark:text-brand-400"></i>
+                    <span class="hidden lg:inline" id="sync-btn-label">Auto Sync</span>
+                </button>
                 </div>
                 <div id="accounts-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                     <!-- Rendered dynamically via JS -->
@@ -576,8 +577,8 @@
                         <i data-lucide="cloud-cog" class="w-5 h-5"></i>
                     </div>
                     <div>
-                        <h3 class="font-display font-bold text-base">Sinkronisasi Google Sheets</h3>
-                        <p class="text-[11px] text-slate-400">Two-Way Real-Time Cloud Sync</p>
+                        <h3 class="font-display font-bold text-base">Sinkronisasi Google Sheets (V3)</h3>
+                        <p class="text-[11px] text-slate-400">Schema Terstandarisasi • Anti-Duplikat</p>
                     </div>
                 </div>
                 <button onclick="closeModal('sync-modal')" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500">
@@ -589,16 +590,16 @@
                 <div>
                     <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">URL Web App Google Apps Script</label>
                     <input type="url" id="gas-web-app-url" placeholder="https://script.google.com/macros/s/...../exec" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono outline-none focus:ring-2 focus:ring-brand-500">
-                    <p class="text-[11px] text-slate-400 mt-1.5">Tempel URL deployment Apps Script dari spreadsheet <b>Financial Tracking - 2027</b> Anda di sini.</p>
-                </div>
-
-                <div id="sync-last-info" class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 text-[11px] text-slate-500 dark:text-slate-400">
+                    <div id="sync-last-info" class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 text-[11px] text-slate-500 dark:text-slate-400">
                     Status: Belum terhubung ke Google Spreadsheet.
                 </div>
 
                 <div class="flex flex-col sm:flex-row gap-2 pt-1">
-                    <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-sm">
-                        Simpan & Aktifkan Auto-Sync
+                    <button type="button" onclick="setupSpreadsheetSchema()" class="flex-1 py-2.5 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold">
+                        Inisialisasi Header Sheet
+                    </button>
+                    <button type="submit" class="flex-1 py-2.5 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-sm">
+                        Simpan & Aktifkan Sync
                     </button>
                 </div>
             </form>
@@ -713,14 +714,20 @@
             appState.transactions.forEach(tx => {
                 const amt = Number(tx.amount) || 0;
                 if (tx.type === 'INCOME') {
-                    if (balances[tx.accountId] !== undefined) balances[tx.accountId] += amt;
+                    if (balances[tx.accountId] !== undefined) balances[tx.accountId] += Math.abs(amt);
                 } else if (tx.type === 'EXPENSE' || tx.type === 'CLAIM') {
-                    if (balances[tx.accountId] !== undefined) balances[tx.accountId] -= amt;
+                    if (balances[tx.accountId] !== undefined) balances[tx.accountId] -= Math.abs(amt);
                 } else if (tx.type === 'TRANSFER') {
-                    if (balances[tx.accountId] !== undefined) balances[tx.accountId] -= amt;
-                    if (tx.toAccountId && balances[tx.toAccountId] !== undefined) balances[tx.toAccountId] += amt;
+                    // Jika dari Google Sheets/CSV (1 baris per sisi mutasi), amt membawa tanda +/- (Debit = +, Kredit = -)
+                    // Jika input manual 2 arah (punya toAccountId), kurangi asal & tambah tujuan
+                    if (tx.toAccountId) {
+                        if (balances[tx.accountId] !== undefined) balances[tx.accountId] -= Math.abs(amt);
+                        if (balances[tx.toAccountId] !== undefined) balances[tx.toAccountId] += Math.abs(amt);
+                    } else {
+                        if (balances[tx.accountId] !== undefined) balances[tx.accountId] += amt;
+                    }
                 } else if (tx.type === 'ADJUSTMENT') {
-                    // Adjustment uses signed amount (positive = Debit/Masuk, negative = Kredit/Keluar)
+                    // Adjustment memakai nilai bertanda (+ untuk Debit/Masuk, - untuk Kredit/Keluar)
                     if (balances[tx.accountId] !== undefined) balances[tx.accountId] += amt;
                 }
             });
@@ -783,16 +790,30 @@
 
         function renderDashboard() {
             const balances = calculateAccountBalances();
-            const totalBalance = Object.values(balances).reduce((sum, v) => sum + v, 0);
+            const computedTotalBalance = Object.values(balances).reduce((sum, v) => sum + v, 0);
+
+            const periodEl = document.getElementById('period-filter');
+            const isAllPeriod = !periodEl || periodEl.value === 'ALL';
+            const sheetKpi = appState.sheetSummary || {};
 
             const periodTxs = getFilteredTransactions();
             // Pemasukan & Pengeluaran Murni mengecualikan Transfer Antar Rekening & Adjustment
-            const pureIncome = periodTxs
+            const calcPureIncome = periodTxs
                 .filter(t => t.type === 'INCOME' && !t.category.toLowerCase().includes('transfer'))
-                .reduce((sum, t) => sum + Number(t.amount), 0);
-            const pureExpense = periodTxs
+                .reduce((sum, t) => sum + Math.abs(Number(t.amount)), 0);
+            const calcPureExpense = periodTxs
                 .filter(t => t.type === 'EXPENSE' && !t.category.toLowerCase().includes('transfer'))
-                .reduce((sum, t) => sum + Number(t.amount), 0);
+                .reduce((sum, t) => sum + Math.abs(Number(t.amount)), 0);
+
+            const totalBalance = (isAllPeriod && sheetKpi.totalBalance !== null && sheetKpi.totalBalance !== undefined)
+                ? sheetKpi.totalBalance
+                : computedTotalBalance;
+            const pureIncome = (isAllPeriod && sheetKpi.pureIncome !== null && sheetKpi.pureIncome !== undefined)
+                ? sheetKpi.pureIncome
+                : calcPureIncome;
+            const pureExpense = (isAllPeriod && sheetKpi.pureExpense !== null && sheetKpi.pureExpense !== undefined)
+                ? sheetKpi.pureExpense
+                : calcPureExpense;
             const netCashflow = pureIncome - pureExpense;
 
             const pendingClaims = appState.claims.filter(c => c.status === 'PENDING');
@@ -813,7 +834,9 @@
             // Render Accounts Grid
             const accountsGrid = document.getElementById('accounts-grid');
             accountsGrid.innerHTML = appState.accounts.map(acc => {
-                const bal = balances[acc.id] || 0;
+                const bal = (acc.sheetExactBalance !== null && acc.sheetExactBalance !== undefined && isAllPeriod)
+                    ? acc.sheetExactBalance
+                    : (balances[acc.id] || 0);
                 return `
                     <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm hover:border-brand-300 dark:hover:border-brand-700 transition-all">
                         <div class="flex items-center gap-2 mb-2">
@@ -833,9 +856,10 @@
             } else {
                 recentList.innerHTML = recentTxs.map(tx => {
                     const badge = getTypeBadge(tx.type, tx.amount);
-                    const isPositive = tx.type === 'INCOME' || (tx.type === 'ADJUSTMENT' && tx.amount > 0);
-                    const absAmt = Math.abs(Number(tx.amount));
-                    const amountText = tx.type === 'TRANSFER'
+                    const rawAmt = Number(tx.amount) || 0;
+                    const isPositive = tx.type === 'INCOME' || ((tx.type === 'ADJUSTMENT' || tx.type === 'TRANSFER') && rawAmt > 0 && !tx.toAccountId);
+                    const absAmt = Math.abs(rawAmt);
+                    const amountText = (tx.type === 'TRANSFER' && tx.toAccountId)
                         ? formatIDR(absAmt)
                         : (isPositive ? '+' : '-') + formatIDR(absAmt);
                     const amountColor = tx.type === 'TRANSFER'
@@ -926,6 +950,8 @@
                 case 'EXPENSE':
                     return { label: 'Keluar', bg: 'bg-rose-50 dark:bg-rose-500/10', text: 'text-rose-600 dark:text-rose-400', icon: 'arrow-up-right' };
                 case 'TRANSFER':
+                    if (amount > 0) return { label: 'Mutasi Masuk', bg: 'bg-brand-50 dark:bg-brand-500/10', text: 'text-brand-600 dark:text-brand-400', icon: 'arrow-down-left' };
+                    if (amount < 0) return { label: 'Mutasi Keluar', bg: 'bg-brand-50 dark:bg-brand-500/10', text: 'text-brand-600 dark:text-brand-400', icon: 'arrow-up-right' };
                     return { label: 'Mutasi', bg: 'bg-brand-50 dark:bg-brand-500/10', text: 'text-brand-600 dark:text-brand-400', icon: 'arrow-left-right' };
                 case 'ADJUSTMENT':
                     return amount >= 0
@@ -963,13 +989,14 @@
             // Desktop Rows
             tbody.innerHTML = filtered.map(tx => {
                 const badge = getTypeBadge(tx.type, tx.amount);
-                const absAmt = Math.abs(Number(tx.amount));
-                const isDebit = tx.type === 'INCOME' || (tx.type === 'ADJUSTMENT' && tx.amount > 0);
-                const isKredit = tx.type === 'EXPENSE' || tx.type === 'CLAIM' || (tx.type === 'ADJUSTMENT' && tx.amount < 0);
+                const rawAmt = Number(tx.amount) || 0;
+                const absAmt = Math.abs(rawAmt);
+                const isDebit = tx.type === 'INCOME' || ((tx.type === 'ADJUSTMENT' || tx.type === 'TRANSFER') && rawAmt > 0 && !tx.toAccountId);
+                const isKredit = tx.type === 'EXPENSE' || tx.type === 'CLAIM' || ((tx.type === 'ADJUSTMENT' || tx.type === 'TRANSFER') && rawAmt < 0 && !tx.toAccountId);
 
                 const debit = isDebit ? formatIDR(absAmt) : '-';
                 const kredit = isKredit ? formatIDR(absAmt) : '-';
-                const mutasiNote = tx.type === 'TRANSFER' ? `<span class="text-xs font-semibold text-brand-600 dark:text-brand-400">${formatIDR(absAmt)}</span>` : '';
+                const mutasiNote = (tx.type === 'TRANSFER' && tx.toAccountId) ? `<span class="text-xs font-semibold text-brand-600 dark:text-brand-400">${formatIDR(absAmt)}</span>` : '';
                 const accDisplay = (tx.type === 'TRANSFER' && tx.toAccountId)
                     ? `${getAccountName(tx.accountId)} → ${getAccountName(tx.toAccountId)}`
                     : getAccountName(tx.accountId);
@@ -999,9 +1026,11 @@
             // Mobile Cards
             mobileList.innerHTML = filtered.map(tx => {
                 const badge = getTypeBadge(tx.type, tx.amount);
-                const absAmt = Math.abs(Number(tx.amount));
-                const isPlus = tx.type === 'INCOME' || (tx.type === 'ADJUSTMENT' && tx.amount > 0);
-                const accDisplay = (tx.type === 'TRANSFER' && tx.toAccountId)
+                const rawAmt = Number(tx.amount) || 0;
+                const absAmt = Math.abs(rawAmt);
+                const isPlus = tx.type === 'INCOME' || ((tx.type === 'ADJUSTMENT' || tx.type === 'TRANSFER') && rawAmt > 0 && !tx.toAccountId);
+                const isTwoWayTransfer = tx.type === 'TRANSFER' && tx.toAccountId;
+                const accDisplay = isTwoWayTransfer
                     ? `${getAccountName(tx.accountId)} → ${getAccountName(tx.toAccountId)}`
                     : getAccountName(tx.accountId);
                 return `
@@ -1021,7 +1050,7 @@
                         </div>
                         <div class="text-right shrink-0 flex flex-col items-end gap-1.5">
                             <span class="text-sm font-bold tabular-nums ${tx.type === 'TRANSFER' ? 'text-brand-600' : (isPlus ? 'text-emerald-600' : 'text-rose-600')}">
-                                ${tx.type === 'TRANSFER' ? '' : (isPlus ? '+' : '-')}${formatIDR(absAmt)}
+                                ${isTwoWayTransfer ? '' : (isPlus ? '+' : '-')}${formatIDR(absAmt)}
                             </span>
                             <button onclick="deleteTransaction('${tx.id}')" class="text-[11px] text-slate-400 hover:text-rose-600 flex items-center gap-1">
                                 <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Hapus
@@ -1463,195 +1492,7 @@
         }
 
         // =========================================================================
-        // 6. CSV EXPORT & IMPORT
-        // =========================================================================
-        function parseFlexibleDate(raw) {
-            if (!raw) return null;
-            const s = String(raw).trim();
-            let m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
-            if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-
-            m = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/);
-            if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-
-            const monthMap = {
-                jan: '01', januari: '01', feb: '02', februari: '02', mar: '03', maret: '03',
-                apr: '04', april: '04', mei: '05', may: '05', jun: '06', juni: '06',
-                jul: '07', juli: '07', agu: '08', agustus: '08', aug: '08',
-                sep: '09', september: '09', okt: '10', oktober: '10', oct: '10',
-                nov: '11', november: '11', des: '12', desember: '12', dec: '12'
-            };
-            m = s.match(/^(\d{1,2})\s+([a-zA-Z]+)\s+(\d{4})/);
-            if (m && monthMap[m[2].toLowerCase()]) {
-                return `${m[3]}-${monthMap[m[2].toLowerCase()]}-${m[1].padStart(2, '0')}`;
-            }
-            return null;
-        }
-
-        function parseIDRNumber(raw) {
-            if (raw === null || raw === undefined || raw === '') return 0;
-            if (typeof raw === 'number') return isNaN(raw) ? 0 : Math.abs(raw);
-            let cleaned = String(raw).replace(/rp|\s/gi, '').trim();
-            if (!cleaned || cleaned === '-') return 0;
-            if (cleaned.includes('.') && cleaned.includes(',')) {
-                cleaned = cleaned.replace(/\./g, '').replace(',', '.');
-            } else if ((cleaned.match(/\./g) || []).length > 1 || /\.\d{3}$/.test(cleaned)) {
-                cleaned = cleaned.replace(/\./g, '');
-            } else if ((cleaned.match(/,/g) || []).length > 1 || /,\d{3}$/.test(cleaned)) {
-                cleaned = cleaned.replace(/,/g, '');
-            }
-            const num = parseFloat(cleaned.replace(/[^0-9.-]/g, ''));
-            return isNaN(num) ? 0 : Math.abs(num);
-        }
-
-        function splitCSVLine(line, delimiter) {
-            const result = [];
-            let current = '';
-            let inQuotes = false;
-            for (let i = 0; i < line.length; i++) {
-                const char = line[i];
-                if (char === '"') {
-                    inQuotes = !inQuotes;
-                } else if (char === delimiter && !inQuotes) {
-                    result.push(current.trim());
-                    current = '';
-                } else {
-                    current += char;
-                }
-            }
-            result.push(current.trim());
-            return result.map(c => c.replace(/^"|"$/g, '').trim());
-        }
-
-        function resolveAccountByName(name) {
-            if (!name) return appState.accounts[0]?.id || 'acc_bca';
-            const cleanName = name.trim();
-            let existing = appState.accounts.find(a => a.name.toLowerCase() === cleanName.toLowerCase());
-            if (!existing) {
-                existing = {
-                    id: 'acc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                    name: cleanName,
-                    initialBalance: 0,
-                    color: 'from-brand-500 to-indigo-600'
-                };
-                appState.accounts.push(existing);
-            }
-            return existing.id;
-        }
-
-        function exportLedgerCSV() {
-            const headers = ['Tanggal', 'Tipe', 'Kategori', 'Keterangan', 'Rekening_Asal', 'Rekening_Tujuan', 'Nominal'];
-            const rows = appState.transactions.map(t => [
-                t.date,
-                t.type,
-                `"${t.category}"`,
-                `"${t.desc.replace(/"/g, '""')}"`,
-                `"${getAccountName(t.accountId)}"`,
-                t.toAccountId ? `"${getAccountName(t.toAccountId)}"` : '',
-                t.amount
-            ]);
-
-            const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-            const encodedUri = encodeURI(csvContent);
-            const link = document.createElement('a');
-            link.setAttribute('href', encodedUri);
-            link.setAttribute('download', `Buku_Besar_FinTrack_2027_${new Date().toISOString().slice(0, 10)}.csv`);
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            showToast('File CSV Buku Besar berhasil diunduh!');
-        }
-
-        async function handleCSVImport(event) {
-            const files = Array.from(event.target.files || []);
-            if (files.length === 0) return;
-
-            let totalImported = 0;
-
-            for (const file of files) {
-                const text = await file.text();
-                const lines = text.split(/\r?\n/).filter(line => line.trim() !== '');
-                if (lines.length < 2) continue;
-
-                const delimiter = (lines[0].match(/;/g) || []).length > (lines[0].match(/,/g) || []).length ? ';' : ',';
-                let headerIdx = 0;
-                let headers = [];
-
-                for (let i = 0; i < Math.min(lines.length, 10); i++) {
-                    const cols = splitCSVLine(lines[i], delimiter).map(h => h.toLowerCase());
-                    if (cols.some(c => c.includes('tanggal') || c.includes('date') || c.includes('deskripsi') || c.includes('keterangan'))) {
-                        headerIdx = i;
-                        headers = cols;
-                        break;
-                    }
-                }
-
-                const idxDate = headers.findIndex(h => h.includes('tanggal') || h.includes('date'));
-                const idxType = headers.findIndex(h => h.includes('tipe') || h.includes('jenis') || h.includes('arus'));
-                const idxCat = headers.findIndex(h => h.includes('kategori') || h.includes('pos'));
-                const idxDesc = headers.findIndex(h => h.includes('deskripsi') || h.includes('keterangan') || h.includes('uraian'));
-                const idxAcc = headers.findIndex(h => h.includes('sumber') || h.includes('rekening') || h.includes('akun') || h.includes('dompet'));
-                const idxDebit = headers.findIndex(h => h.includes('debit') || h.includes('masuk'));
-                const idxKredit = headers.findIndex(h => h.includes('kredit') || h.includes('keluar'));
-
-                for (let i = headerIdx + 1; i < lines.length; i++) {
-                    const cols = splitCSVLine(lines[i], delimiter);
-                    const dateVal = parseFlexibleDate(idxDate >= 0 ? cols[idxDate] : cols[1]);
-                    if (!dateVal) continue;
-
-                    const debitVal = idxDebit >= 0 ? parseIDRNumber(cols[idxDebit]) : 0;
-                    const kreditVal = idxKredit >= 0 ? parseIDRNumber(cols[idxKredit]) : 0;
-                    const rawType = (idxType >= 0 ? cols[idxType] : '').toUpperCase();
-                    const categoryVal = (idxCat >= 0 && cols[idxCat]) ? cols[idxCat] : 'Umum';
-                    const descVal = (idxDesc >= 0 && cols[idxDesc]) ? cols[idxDesc] : categoryVal;
-                    const accName = idxAcc >= 0 ? cols[idxAcc] : '';
-
-                    let txType = 'EXPENSE';
-                    let amountVal = kreditVal > 0 ? kreditVal : debitVal;
-
-                    if (rawType.includes('ADJUSTMENT') || categoryVal.toLowerCase().includes('koreksi saldo')) {
-                        txType = 'ADJUSTMENT';
-                        amountVal = debitVal > 0 ? debitVal : -kreditVal;
-                    } else if (categoryVal.toLowerCase().includes('transfer antar rekening')) {
-                        txType = 'TRANSFER';
-                        amountVal = debitVal > 0 ? debitVal : -kreditVal;
-                    } else if (rawType === 'INCOME' || rawType.includes('MASUK')) {
-                        txType = 'INCOME';
-                        amountVal = debitVal > 0 ? debitVal : kreditVal;
-                    } else if (rawType === 'CLAIM' || rawType.includes('TALANGAN')) {
-                        txType = 'CLAIM';
-                        amountVal = kreditVal > 0 ? kreditVal : debitVal;
-                    }
-
-                    if (amountVal === 0) continue;
-
-                    appState.transactions.push({
-                        id: 'tx_imp_' + Date.now() + '_' + i,
-                        rowNumber: i,
-                        date: dateVal,
-                        type: txType,
-                        category: categoryVal,
-                        desc: descVal,
-                        accountId: resolveAccountByName(accName),
-                        toAccountId: null,
-                        amount: amountVal
-                    });
-                    totalImported++;
-                }
-            }
-
-            if (totalImported > 0) {
-                saveState();
-                renderAll();
-                showToast(`Berhasil mengimpor ${totalImported} transaksi dari CSV!`);
-            } else {
-                showToast('Tidak ada baris transaksi valid ditemukan.', 'error');
-            }
-            event.target.value = '';
-        }
-
-        // =========================================================================
-        // 7. TWO-WAY GOOGLE SHEETS REAL-TIME SYNC (EXACT KOLOM A-K MAPPING)
+        // 7. TWO-WAY GOOGLE SHEETS REAL-TIME SYNC (V3 CLEAN SCHEMA)
         // =========================================================================
         function getSyncUrl() {
             return localStorage.getItem(SYNC_URL_KEY) || '';
@@ -1677,12 +1518,34 @@
             const url = getSyncUrl();
             document.getElementById('gas-web-app-url').value = url;
             updateSyncStatusUI(
-                url ? `Auto-Sync Aktif (Update otomatis setiap 15 detik & saat transaksi).` : 'Status: Belum terhubung ke Google Spreadsheet.',
+                url ? `Auto-Sync V3 Aktif (Update otomatis setiap 15 detik & saat transaksi).` : 'Status: Belum terhubung ke Google Spreadsheet.',
                 Boolean(url),
                 false
             );
             document.getElementById('sync-modal').classList.remove('hidden');
             if (window.lucide) lucide.createIcons();
+        }
+
+        async function setupSpreadsheetSchema() {
+            const url = document.getElementById('gas-web-app-url').value.trim();
+            if (!url) {
+                showToast('Masukkan URL Web App terlebih dahulu.', 'error');
+                return;
+            }
+            localStorage.setItem(SYNC_URL_KEY, url);
+            updateSyncStatusUI('Merapikan struktur header di Spreadsheet...', true, true);
+            try {
+                await fetch(url, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({ action: 'INIT_SCHEMA' })
+                });
+                showToast('Perintah pembuatan struktur header baru dikirim ke Spreadsheet!');
+                setTimeout(() => pullFromGoogleSheets(true), 1500);
+            } catch (e) {
+                showToast('Gagal menghubungi Google Apps Script.', 'error');
+            }
         }
 
         async function saveSyncUrl(event) {
@@ -1708,24 +1571,24 @@
 
             isCurrentlySyncing = true;
             updateSyncStatusUI('Mengirim transaksi ke Spreadsheet...', true, true);
-            const typeMap = {
-                INCOME: 'Pemasukan',
-                EXPENSE: 'Pengeluaran',
-                TRANSFER: 'Mutasi Rekening',
-                CLAIM: 'Talangan / Claim'
-            };
+
+            const isDebit = tx.type === 'INCOME' || (tx.type === 'ADJUSTMENT' && tx.amount > 0);
+            const isKredit = tx.type === 'EXPENSE' || tx.type === 'CLAIM' || (tx.type === 'ADJUSTMENT' && tx.amount < 0);
+            const absAmt = Math.abs(Number(tx.amount));
 
             const payload = {
                 action: 'ADD_TRANSACTION',
                 transaction: {
+                    id: tx.id,
                     date: tx.date,
-                    typeLabel: typeMap[tx.type] || tx.type,
+                    type: tx.type,
                     category: tx.category,
                     desc: tx.desc,
                     accountName: getAccountName(tx.accountId),
                     toAccountName: tx.toAccountId ? getAccountName(tx.toAccountId) : '',
-                    debit: tx.type === 'INCOME' ? tx.amount : 0,
-                    kredit: (tx.type === 'EXPENSE' || tx.type === 'CLAIM' || tx.type === 'TRANSFER') ? tx.amount : 0
+                    debit: isDebit ? absAmt : 0,
+                    kredit: isKredit ? absAmt : 0,
+                    mutasi: tx.type === 'TRANSFER' ? absAmt : 0
                 }
             };
 
@@ -1761,7 +1624,7 @@
                     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                     body: JSON.stringify({
                         action: 'DELETE_TRANSACTION',
-                        transaction: { date: tx.date, desc: tx.desc }
+                        transaction: { id: tx.id, date: tx.date, desc: tx.desc }
                     })
                 });
                 setTimeout(async () => {
@@ -1788,26 +1651,28 @@
                     const syncedTransactions = [];
                     const rawRows = result.rows;
 
-                    // Detect header row & exact column mapping (Matches Kolom A-J: No, Tanggal, Bulan, Deskripsi, Tipe, Kategori, Sumber Dana, Debit, Kredit)
+                    // Skema V3 Terstandarisasi:
+                    // A: ID_Transaksi | B: Tanggal | C: Tipe | D: Kategori | E: Keterangan | F: Rekening_Asal | G: Rekening_Tujuan | H: Debit | I: Kredit | J: Mutasi
                     let headerRowIdx = -1;
-                    let colMap = { no: 0, date: 1, month: 2, desc: 3, type: 4, cat: 5, acc: 6, debit: 7, kredit: 8 };
+                    let colMap = { id: 0, date: 1, type: 2, cat: 3, desc: 4, accFrom: 5, accTo: 6, debit: 7, kredit: 8, mutasi: 9 };
 
-                    for (let i = 0; i < Math.min(rawRows.length, 10); i++) {
+                    for (let i = 0; i < Math.min(rawRows.length, 5); i++) {
                         const vals = Object.values(rawRows[i]).map(v => String(v || '').toLowerCase().trim());
-                        if (vals.some(v => v.includes('tanggal') || v.includes('date')) && vals.some(v => v.includes('deskripsi') || v.includes('keterangan'))) {
+                        if (vals.some(v => v.includes('tanggal') || v.includes('id_transaksi'))) {
                             headerRowIdx = i;
                             const keys = Object.keys(rawRows[i]).filter(k => k.startsWith('col'));
                             keys.forEach((k, idx) => {
                                 const h = String(rawRows[i][k] || '').toLowerCase().trim();
-                                if (h === 'no') colMap.no = idx;
+                                if (h.includes('id_transaksi') || h === 'id') colMap.id = idx;
                                 else if (h.includes('tanggal') || h.includes('date')) colMap.date = idx;
-                                else if (h.includes('bulan')) colMap.month = idx;
-                                else if (h.includes('deskripsi') || h.includes('keterangan')) colMap.desc = idx;
-                                else if (h.includes('tipe') || h.includes('jenis') || h.includes('arus')) colMap.type = idx;
+                                else if (h.includes('tipe') || h.includes('jenis')) colMap.type = idx;
                                 else if (h.includes('kategori') || h.includes('pos')) colMap.cat = idx;
-                                else if (h.includes('sumber') || h.includes('rekening') || h.includes('akun')) colMap.acc = idx;
+                                else if (h.includes('keterangan') || h.includes('deskripsi')) colMap.desc = idx;
+                                else if (h.includes('rekening_asal') || h === 'sumber dana' || h === 'rekening') colMap.accFrom = idx;
+                                else if (h.includes('rekening_tujuan') || h === 'tujuan') colMap.accTo = idx;
                                 else if (h.includes('debit') || h.includes('masuk')) colMap.debit = idx;
                                 else if (h.includes('kredit') || h.includes('keluar')) colMap.kredit = idx;
+                                else if (h.includes('mutasi') || h.includes('transfer')) colMap.mutasi = idx;
                             });
                             break;
                         }
@@ -1817,32 +1682,28 @@
                         if (idx <= headerRowIdx) return;
                         const cols = Object.keys(row).filter(k => k.startsWith('col')).map(k => row[k]);
 
-                        let dateVal = parseFlexibleDate(String(cols[colMap.date] || ''));
-                        if (!dateVal) {
-                            for (let c = 0; c < Math.min(cols.length, 3); c++) {
-                                dateVal = parseFlexibleDate(String(cols[c] || ''));
-                                if (dateVal) break;
-                            }
-                        }
+                        const dateVal = parseFlexibleDate(String(cols[colMap.date] || ''));
                         if (!dateVal) return;
 
-                        const rawType = String(cols[colMap.type] || '').toUpperCase().trim();
+                        const txId = String(cols[colMap.id] || `gs_row_${row.rowNumber || idx}`).trim();
+                        const rawType = String(cols[colMap.type] || 'EXPENSE').toUpperCase().trim();
                         const categoryVal = String(cols[colMap.cat] || 'Umum').trim();
                         const descVal = String(cols[colMap.desc] || categoryVal).trim();
-                        const accName = String(cols[colMap.acc] || '').trim();
+                        const accFromName = String(cols[colMap.accFrom] || '').trim();
+                        const accToName = String(cols[colMap.accTo] || '').trim();
 
                         const debitVal = parseIDRNumber(cols[colMap.debit]);
                         const kreditVal = parseIDRNumber(cols[colMap.kredit]);
+                        const mutasiVal = parseIDRNumber(cols[colMap.mutasi]);
 
                         let txType = 'EXPENSE';
-                        let amountVal = kreditVal > 0 ? kreditVal : debitVal;
+                        let amountVal = kreditVal > 0 ? kreditVal : (debitVal > 0 ? debitVal : mutasiVal);
 
-                        if (rawType.includes('ADJUSTMENT') || categoryVal.toLowerCase().includes('koreksi saldo')) {
-                            txType = 'ADJUSTMENT';
-                            amountVal = debitVal > 0 ? debitVal : -kreditVal;
-                        } else if (categoryVal.toLowerCase().includes('transfer antar rekening') || rawType === 'TRANSFER') {
-                            // Spreadsheet records Transfer as 2 rows (Expense on source, Income on target)
+                        if (rawType === 'TRANSFER' || mutasiVal > 0 || categoryVal.toLowerCase().includes('transfer')) {
                             txType = 'TRANSFER';
+                            amountVal = mutasiVal > 0 ? mutasiVal : (kreditVal > 0 ? kreditVal : debitVal);
+                        } else if (rawType === 'ADJUSTMENT' || categoryVal.toLowerCase().includes('koreksi')) {
+                            txType = 'ADJUSTMENT';
                             amountVal = debitVal > 0 ? debitVal : -kreditVal;
                         } else if (rawType === 'INCOME' || rawType.includes('MASUK')) {
                             txType = 'INCOME';
@@ -1850,7 +1711,7 @@
                         } else if (rawType === 'CLAIM' || rawType.includes('TALANGAN')) {
                             txType = 'CLAIM';
                             amountVal = kreditVal > 0 ? kreditVal : debitVal;
-                        } else if (rawType === 'EXPENSE' || rawType.includes('KELUAR')) {
+                        } else {
                             txType = 'EXPENSE';
                             amountVal = kreditVal > 0 ? kreditVal : debitVal;
                         }
@@ -1858,34 +1719,33 @@
                         if (amountVal === 0) return;
 
                         syncedTransactions.push({
-                            id: `gs_row_${row.rowNumber || idx}_${dateVal}`,
+                            id: txId,
                             rowNumber: row.rowNumber || idx,
                             date: dateVal,
                             type: txType,
                             category: categoryVal,
                             desc: descVal,
-                            accountId: resolveAccountByName(accName),
-                            toAccountId: null,
+                            accountId: resolveAccountByName(accFromName),
+                            toAccountId: (txType === 'TRANSFER' && accToName) ? resolveAccountByName(accToName) : null,
                             amount: amountVal
                         });
                     });
 
-                    // Clean up unused default seed accounts if real accounts exist
+                    // Hapus akun default bawaan jika akun real dari sheet sudah terdeteksi
                     const defaultSeedIds = ['acc_bca', 'acc_mandiri', 'acc_gopay', 'acc_cash'];
                     const hasRealAccounts = appState.accounts.some(a => !defaultSeedIds.includes(a.id));
                     if (hasRealAccounts) {
-                        appState.accounts = appState.accounts.filter(a => !defaultSeedIds.includes(a.id) || syncedTransactions.some(t => t.accountId === a.id));
+                        appState.accounts = appState.accounts.filter(a => !defaultSeedIds.includes(a.id) || syncedTransactions.some(t => t.accountId === a.id || t.toAccountId === a.id));
                     }
 
-                    // Sort newest date first, then highest rowNumber first (bottom row of sheet on top)
                     const newSorted = syncedTransactions.sort((a, b) => {
                         const dateDiff = new Date(b.date) - new Date(a.date);
                         if (dateDiff !== 0) return dateDiff;
                         return (b.rowNumber || 0) - (a.rowNumber || 0);
                     });
 
-                    const oldSig = JSON.stringify(appState.transactions.map(t => `${t.id}|${t.date}|${t.desc}|${t.amount}|${t.type}`));
-                    const newSig = JSON.stringify(newSorted.map(t => `${t.id}|${t.date}|${t.desc}|${t.amount}|${t.type}`));
+                    const oldSig = JSON.stringify(appState.transactions.map(t => `${t.id}|${t.date}|${t.desc}|${t.amount}|${t.type}|${t.toAccountId}`));
+                    const newSig = JSON.stringify(newSorted.map(t => `${t.id}|${t.date}|${t.desc}|${t.amount}|${t.type}|${t.toAccountId}`));
 
                     if (oldSig !== newSig) {
                         appState.transactions = newSorted;
@@ -1894,9 +1754,9 @@
                     }
 
                     const timeStr = new Date().toLocaleTimeString('id-ID');
-                    updateSyncStatusUI(`Auto-Sync Aktif (${newSorted.length} baris dari "${result.sheetName || 'Buku Besar'}") • ${timeStr}`, true, false);
+                    updateSyncStatusUI(`Auto-Sync V3 Aktif (${newSorted.length} transaksi) • Update: ${timeStr}`, true, false);
                     if (showNotification) {
-                        showToast(`Tersinkron otomatis (${newSorted.length} transaksi dari Google Sheets)!`);
+                        showToast(`Tersinkron (${newSorted.length} transaksi dari Google Sheets)!`);
                     }
                 } else {
                     throw new Error(result.message || 'Format respons tidak valid');
