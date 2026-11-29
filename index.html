@@ -868,13 +868,11 @@
                 : calcPureExpense;
             const netCashflow = pureIncome - pureExpense;
 
-            const periodFilterVal = document.getElementById('period-filter').value;
-            const activeClaims = appState.claims.filter(c => {
-                const isPending = c.status === 'PENDING';
-                const matchPeriod = periodFilterVal === 'ALL' || !c.date || c.date.startsWith(periodFilterVal);
-                return isPending && matchPeriod;
-            });
-            const totalClaimAmt = activeClaims.reduce((sum, c) => sum + Math.abs(Number(c.amount) || 0), 0);
+            const activeClaims = appState.claims.filter(c => c.status === 'PENDING');
+            const totalClaimAmt = activeClaims.reduce((sum, c) => {
+                const rem = (c.remaining !== undefined && c.remaining !== null) ? Number(c.remaining) : Number(c.amount);
+                return sum + Math.max(0, Math.abs(rem) || 0);
+            }, 0);
 
             document.getElementById('kpi-total-balance').textContent = formatIDR(totalBalance);
             document.getElementById('kpi-pure-income').textContent = formatIDR(pureIncome);
@@ -1135,30 +1133,30 @@
 
         function renderClaims() {
             const tbody = document.getElementById('claims-table-body');
-            const periodFilterVal = document.getElementById('period-filter').value;
-            const filteredClaims = appState.claims.filter(c => {
-                if (periodFilterVal === 'ALL' || !c.date) return true;
-                return c.date.startsWith(periodFilterVal);
-            });
+            const filteredClaims = appState.claims || [];
 
             if (filteredClaims.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="7" class="py-10 text-center text-slate-400">Belum ada catatan piutang atau dana talangan pada periode ini.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="7" class="py-10 text-center text-slate-400">Belum ada catatan piutang atau dana talangan.</td></tr>`;
                 return;
             }
 
             tbody.innerHTML = filteredClaims.map(c => {
                 const accName = appState.accounts.find(a => a.id === c.accountId)?.name || c.accountName || '-';
                 const isPaid = c.status === 'PAID';
+                const displayAmt = (!isPaid && c.remaining !== undefined && c.remaining !== null && Number(c.remaining) > 0)
+                    ? Number(c.remaining)
+                    : Math.abs(Number(c.amount) || 0);
+                const badgeText = c.statusLabel || (isPaid ? 'Lunas' : 'Belum Lunas');
                 return `
                     <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                         <td class="py-3.5 px-4 whitespace-nowrap text-slate-600 dark:text-slate-300">${formatDateIndo(c.date)}</td>
                         <td class="py-3.5 px-4 font-semibold text-slate-800 dark:text-slate-100">${c.person}</td>
                         <td class="py-3.5 px-4 text-slate-600 dark:text-slate-300">${c.desc}</td>
                         <td class="py-3.5 px-4 text-slate-500 dark:text-slate-400">${accName}</td>
-                        <td class="py-3.5 px-4 text-right font-bold text-slate-900 dark:text-white">${formatIDR(Math.abs(Number(c.amount) || 0))}</td>
+                        <td class="py-3.5 px-4 text-right font-bold text-slate-900 dark:text-white">${formatIDR(displayAmt)}</td>
                         <td class="py-3.5 px-4 text-center">
                             <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${isPaid ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400' : 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400'}">
-                                ${isPaid ? 'Lunas' : 'Belum Cair'}
+                                ${badgeText}
                             </span>
                         </td>
                         <td class="py-3.5 px-4 text-right whitespace-nowrap">
@@ -1627,20 +1625,23 @@
                     // Jika sheet "Tracker Piutang & Claim" tersedia langsung dari Apps Script, prioritaskan data tersebut
                     if (Array.isArray(result.claimsFromSheet) && result.claimsFromSheet.length > 0) {
                         const sheetClaims = result.claimsFromSheet.map((sc, idx) => {
-                            const parsedDate = parseFlexibleDate(String(sc.date || '')) || '2026-11-01';
-                            const rawStatus = String(sc.status || '').toUpperCase();
+                            const parsedDate = parseFlexibleDate(String(sc.date || '')) || '2026-11-29';
+                            const remVal = sc.remaining !== undefined && sc.remaining !== null ? parseIDRNumber(sc.remaining) : null;
+                            const rawStatus = String(sc.status || sc.statusLabel || '').toUpperCase();
                             const isPaid = rawStatus.includes('LUNAS') || rawStatus.includes('PAID') || rawStatus.includes('SELESAI') || rawStatus.includes('CAIR');
                             return {
                                 id: `clm_sheet_${idx}_${sc.id || idx}`,
                                 date: parsedDate,
                                 person: String(sc.person || 'Pihak Terkait').trim(),
                                 desc: String(sc.desc || '-').trim(),
+                                remaining: remVal,
                                 amount: Math.abs(parseIDRNumber(sc.amount)),
                                 accountId: resolveAccountByName(sc.accountName || ''),
                                 accountName: sc.accountName || '-',
-                                status: isPaid ? 'PAID' : 'PENDING'
+                                status: isPaid ? 'PAID' : 'PENDING',
+                                statusLabel: sc.statusLabel || (isPaid ? 'Lunas' : 'Belum Lunas')
                             };
-                        }).filter(c => c.amount > 0);
+                        });
 
                         if (sheetClaims.length > 0) {
                             appState.claims = sheetClaims;
