@@ -98,10 +98,7 @@
             <div class="flex items-center gap-2">
                 <!-- Month Filter -->
                 <select id="period-filter" onchange="renderAll()" class="bg-slate-100 dark:bg-slate-800 border-0 rounded-xl text-xs sm:text-sm font-semibold px-3 py-2 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-brand-500 cursor-pointer">
-                    <option value="ALL">Semua Periode</option>
-                    <option value="2027-01" selected>Januari 2027</option>
-                    <option value="2027-02">Februari 2027</option>
-                    <option value="2027-03">Maret 2027</option>
+                    <option value="ALL" selected>Semua Periode (Okt 2026 - Sekarang)</option>
                 </select>
 
                 <!-- Theme Toggle -->
@@ -229,7 +226,7 @@
                 <div class="flex flex-wrap items-center gap-2">
                     <label class="cursor-pointer bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors">
                         <i data-lucide="upload" class="w-4 h-4"></i> Import CSV
-                        <input type="file" id="csv-import-input" accept=".csv" class="hidden" onchange="handleCSVImport(event)">
+                        <input type="file" id="csv-import-input" accept=".csv" multiple class="hidden" onchange="handleCSVImport(event)">
                     </label>
                     <button onclick="exportLedgerCSV()" class="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors">
                         <i data-lucide="download" class="w-4 h-4"></i> Export CSV
@@ -700,7 +697,35 @@
         // =========================================================================
         // 4. UI RENDERING FUNCTIONS
         // =========================================================================
+        function updatePeriodFilterOptions() {
+            const select = document.getElementById('period-filter');
+            const currentVal = select.value || 'ALL';
+            const periodsSet = new Set(['2026-10', '2026-11', '2026-12', '2027-01']);
+
+            appState.transactions.forEach(tx => {
+                if (tx.date && tx.date.length >= 7) {
+                    periodsSet.add(tx.date.slice(0, 7));
+                }
+            });
+
+            const monthNames = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+            const sortedPeriods = Array.from(periodsSet).sort().reverse();
+
+            select.innerHTML = `<option value="ALL">Semua Periode</option>` + sortedPeriods.map(p => {
+                const [y, m] = p.split('-');
+                const label = `${monthNames[parseInt(m, 10) - 1] || m} ${y}`;
+                return `<option value="${p}">${label}</option>`;
+            }).join('');
+
+            if (Array.from(select.options).some(opt => opt.value === currentVal)) {
+                select.value = currentVal;
+            } else {
+                select.value = 'ALL';
+            }
+        }
+
         function renderAll() {
+            updatePeriodFilterOptions();
             populateDropdowns();
             renderDashboard();
             renderLedger();
@@ -1054,32 +1079,31 @@
         }
 
         // =========================================================================
-        // 5. INTERACTIONS & CRUD OPERATIONS
+        // 5. NAVIGATION, MODALS & CRUD INTERACTIONS
         // =========================================================================
         function switchTab(tabName) {
             document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
-            document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+            const activeSection = document.getElementById(`tab-${tabName}`);
+            if (activeSection) activeSection.classList.remove('hidden');
 
-            // Desktop nav styling
             document.querySelectorAll('.nav-btn').forEach(btn => {
-                if (btn.dataset.tab === tabName) {
-                    btn.classList.add('bg-white', 'dark:bg-slate-900', 'text-brand-600', 'dark:text-brand-400', 'shadow-sm');
-                    btn.classList.remove('text-slate-600', 'dark:text-slate-300');
-                } else {
-                    btn.classList.remove('bg-white', 'dark:bg-slate-900', 'text-brand-600', 'dark:text-brand-400', 'shadow-sm');
-                    btn.classList.add('text-slate-600', 'dark:text-slate-300');
-                }
+                const isActive = btn.dataset.tab === tabName;
+                btn.classList.toggle('active', isActive);
+                btn.classList.toggle('bg-white', isActive);
+                btn.classList.toggle('dark:bg-slate-900', isActive);
+                btn.classList.toggle('text-brand-600', isActive);
+                btn.classList.toggle('dark:text-brand-400', isActive);
+                btn.classList.toggle('shadow-sm', isActive);
+                btn.classList.toggle('text-slate-600', !isActive);
+                btn.classList.toggle('dark:text-slate-400', !isActive);
             });
 
-            // Mobile nav styling
             document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
-                if (btn.dataset.tab === tabName) {
-                    btn.classList.add('text-brand-600', 'dark:text-brand-400');
-                    btn.classList.remove('text-slate-500', 'dark:text-slate-400');
-                } else {
-                    btn.classList.remove('text-brand-600', 'dark:text-brand-400');
-                    btn.classList.add('text-slate-500', 'dark:text-slate-400');
-                }
+                const isActive = btn.dataset.tab === tabName;
+                btn.classList.toggle('text-brand-600', isActive);
+                btn.classList.toggle('dark:text-brand-400', isActive);
+                btn.classList.toggle('text-slate-500', !isActive);
+                btn.classList.toggle('dark:text-slate-400', !isActive);
             });
 
             renderAll();
@@ -1087,60 +1111,76 @@
 
         function toggleDarkMode() {
             document.documentElement.classList.toggle('dark');
-            renderAll();
+            localStorage.setItem('fintrack_theme', document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+            renderDashboard();
+            lucide.createIcons();
+        }
+
+        function closeModal(modalId) {
+            const el = document.getElementById(modalId);
+            if (el) el.classList.add('hidden');
         }
 
         function populateDropdowns() {
             const accOptions = appState.accounts.map(a => `<option value="${a.id}">${a.name}</option>`).join('');
-            document.getElementById('tx-account').innerHTML = accOptions;
-            document.getElementById('tx-to-account').innerHTML = accOptions;
-            document.getElementById('ledger-account-filter').innerHTML = `<option value="ALL">Semua Rekening</option>` + accOptions;
+            const ledgerAccFilter = document.getElementById('ledger-account-filter');
+            const currentAccFilter = ledgerAccFilter ? ledgerAccFilter.value : 'ALL';
+            if (ledgerAccFilter) {
+                ledgerAccFilter.innerHTML = `<option value="ALL">Semua Rekening</option>` + accOptions;
+                ledgerAccFilter.value = Array.from(ledgerAccFilter.options).some(o => o.value === currentAccFilter) ? currentAccFilter : 'ALL';
+            }
+
+            const txAcc = document.getElementById('tx-account');
+            const txToAcc = document.getElementById('tx-to-account');
+            if (txAcc) txAcc.innerHTML = accOptions;
+            if (txToAcc) txToAcc.innerHTML = accOptions;
+
             updateCategoryDropdown();
         }
 
         function updateCategoryDropdown() {
-            const typeEl = document.querySelector('input[name="tx-type"]:checked');
-            const type = typeEl ? typeEl.value : 'EXPENSE';
+            const txType = document.querySelector('input[name="tx-type"]:checked')?.value || 'EXPENSE';
             const catSelect = document.getElementById('tx-category');
+            if (!catSelect) return;
 
-            if (type === 'INCOME') {
+            if (txType === 'INCOME') {
                 catSelect.innerHTML = appState.incomeCategories.map(c => `<option value="${c}">${c}</option>`).join('');
-            } else if (type === 'CLAIM') {
-                catSelect.innerHTML = `<option value="Reimbursement">Reimbursement / Talangan</option><option value="Pinjaman Teman">Pinjaman Teman</option>`;
+            } else if (txType === 'CLAIM') {
+                catSelect.innerHTML = `<option value="Reimbursement">Reimbursement / Talangan</option><option value="Piutang Pribadi">Piutang Pribadi</option>`;
             } else {
-                catSelect.innerHTML = appState.budgets.map(b => `<option value="${b.category}">${b.category}</option>`).join('') + `<option value="Lain-lain">Lain-lain</option>`;
+                const cats = appState.budgets.map(b => b.category);
+                if (!cats.includes('Lainnya')) cats.push('Lainnya');
+                catSelect.innerHTML = cats.map(c => `<option value="${c}">${c}</option>`).join('');
             }
         }
 
         function toggleTransferFields() {
-            const type = document.querySelector('input[name="tx-type"]:checked').value;
-            const toAccWrap = document.getElementById('tx-to-account-wrapper');
-            const catWrap = document.getElementById('tx-category-wrapper');
-            const claimWrap = document.getElementById('tx-claim-person-wrapper');
+            const txType = document.querySelector('input[name="tx-type"]:checked')?.value || 'EXPENSE';
+            const toAccWrapper = document.getElementById('tx-to-account-wrapper');
+            const catWrapper = document.getElementById('tx-category-wrapper');
+            const claimWrapper = document.getElementById('tx-claim-person-wrapper');
             const accLabel = document.getElementById('tx-account-label');
 
-            toAccWrap.classList.toggle('hidden', type !== 'TRANSFER');
-            catWrap.classList.toggle('hidden', type === 'TRANSFER');
-            claimWrap.classList.toggle('hidden', type !== 'CLAIM');
-            accLabel.textContent = type === 'TRANSFER' ? 'Dari Rekening Asal' : 'Rekening / Dompet';
+            toAccWrapper.classList.toggle('hidden', txType !== 'TRANSFER');
+            catWrapper.classList.toggle('hidden', txType === 'TRANSFER');
+            claimWrapper.classList.toggle('hidden', txType !== 'CLAIM');
+            accLabel.textContent = txType === 'TRANSFER' ? 'Dari Rekening Asal' : 'Rekening / Dompet';
 
             updateCategoryDropdown();
         }
 
         function openTransactionModal() {
             document.getElementById('tx-form').reset();
-            document.getElementById('tx-date').value = new Date().toISOString().split('T')[0];
+            document.getElementById('tx-id').value = '';
+            document.getElementById('tx-date').value = new Date().toISOString().slice(0, 10);
+            populateDropdowns();
             toggleTransferFields();
             document.getElementById('transaction-modal').classList.remove('hidden');
             lucide.createIcons();
         }
 
-        function closeModal(id) {
-            document.getElementById(id).classList.add('hidden');
-        }
-
-        function saveTransaction(e) {
-            e.preventDefault();
+        function saveTransaction(event) {
+            event.preventDefault();
             const type = document.querySelector('input[name="tx-type"]:checked').value;
             const date = document.getElementById('tx-date').value;
             const amount = Number(document.getElementById('tx-amount').value);
@@ -1148,10 +1188,10 @@
             const toAccountId = type === 'TRANSFER' ? document.getElementById('tx-to-account').value : null;
             const category = type === 'TRANSFER' ? 'Mutasi Rekening' : document.getElementById('tx-category').value;
             const desc = document.getElementById('tx-desc').value.trim();
-            const person = document.getElementById('tx-claim-person').value.trim();
+            const person = document.getElementById('tx-claim-person').value.trim() || 'Pihak Lain';
 
             if (type === 'TRANSFER' && accountId === toAccountId) {
-                showToast('Rekening asal dan tujuan tidak boleh sama!', 'error');
+                showToast('Rekening asal dan tujuan tidak boleh sama.', 'error');
                 return;
             }
 
@@ -1163,17 +1203,17 @@
                 desc,
                 accountId,
                 toAccountId,
-                amount
+                amount,
+                person: type === 'CLAIM' ? person : undefined
             };
 
             appState.transactions.unshift(newTx);
 
-            // Auto-create entry in Piutang & Claim Tracker if type is CLAIM
             if (type === 'CLAIM') {
                 appState.claims.unshift({
                     id: 'cl_' + Date.now(),
                     date,
-                    person: person || 'Reimbursement / Piutang',
+                    person,
                     desc,
                     amount,
                     status: 'PENDING',
@@ -1191,40 +1231,44 @@
             appState.transactions = appState.transactions.filter(t => t.id !== id);
             saveState();
             renderAll();
-            showToast('Baris transaksi dihapus.', 'info');
+            showToast('Baris transaksi dihapus.');
         }
 
-        // Account Management
         function openAccountModal() {
             const list = document.getElementById('account-settings-list');
             list.innerHTML = appState.accounts.map(acc => `
-                <div class="flex items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+                <div class="flex items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700">
                     <div>
-                        <p class="text-xs font-bold text-slate-800 dark:text-white">${acc.name}</p>
+                        <p class="text-xs font-bold text-slate-800 dark:text-slate-100">${acc.name}</p>
                         <p class="text-[11px] text-slate-400">Saldo Awal: ${formatIDR(acc.initialBalance)}</p>
                     </div>
-                    <button onclick="deleteAccount('${acc.id}')" class="text-xs text-rose-500 hover:underline font-semibold">Hapus</button>
+                    <button onclick="deleteAccount('${acc.id}')" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
                 </div>
             `).join('');
             document.getElementById('account-modal').classList.remove('hidden');
+            lucide.createIcons();
         }
 
-        function addNewAccount(e) {
-            e.preventDefault();
+        function addNewAccount(event) {
+            event.preventDefault();
             const name = document.getElementById('new-acc-name').value.trim();
             const initialBalance = Number(document.getElementById('new-acc-initial').value) || 0;
+            if (!name) return;
+
             appState.accounts.push({
                 id: 'acc_' + Date.now(),
                 name,
                 initialBalance,
-                color: 'from-indigo-500 to-purple-600'
+                color: 'from-brand-500 to-indigo-600'
             });
-            saveState();
             document.getElementById('new-acc-name').value = '';
             document.getElementById('new-acc-initial').value = '';
+            saveState();
             openAccountModal();
             renderAll();
-            showToast(`Rekening "${name}" ditambahkan!`);
+            showToast(`Rekening ${name} berhasil ditambahkan!`);
         }
 
         function deleteAccount(id) {
@@ -1236,85 +1280,100 @@
             saveState();
             openAccountModal();
             renderAll();
+            showToast('Rekening dihapus.');
         }
 
-        // Budget Management
         function openBudgetModal() {
+            document.getElementById('budget-cat-name').value = '';
+            document.getElementById('budget-cat-limit').value = '';
             document.getElementById('budget-modal').classList.remove('hidden');
         }
 
-        function saveBudget(e) {
-            e.preventDefault();
+        function saveBudget(event) {
+            event.preventDefault();
             const category = document.getElementById('budget-cat-name').value.trim();
-            const limit = Number(document.getElementById('budget-cat-limit').value);
+            const limit = Number(document.getElementById('budget-cat-limit').value) || 0;
+            if (!category || limit <= 0) return;
+
             const existing = appState.budgets.find(b => b.category.toLowerCase() === category.toLowerCase());
             if (existing) {
                 existing.limit = limit;
             } else {
                 appState.budgets.push({ id: 'b_' + Date.now(), category, limit });
             }
+
             saveState();
             closeModal('budget-modal');
             renderAll();
-            showToast('Pos anggaran berhasil disimpan!');
+            showToast(`Budget ${category} berhasil disimpan!`);
         }
 
         function deleteBudget(id) {
             appState.budgets = appState.budgets.filter(b => b.id !== id);
             saveState();
             renderAll();
+            showToast('Pos budget dihapus.');
         }
 
-        // Claims Management
         function openClaimModal() {
-            document.getElementById('claim-date').value = new Date().toISOString().split('T')[0];
+            document.getElementById('claim-person').value = '';
+            document.getElementById('claim-date').value = new Date().toISOString().slice(0, 10);
+            document.getElementById('claim-amount').value = '';
+            document.getElementById('claim-desc').value = '';
             document.getElementById('claim-modal').classList.remove('hidden');
         }
 
-        function saveNewClaim(e) {
-            e.preventDefault();
+        function saveNewClaim(event) {
+            event.preventDefault();
+            const person = document.getElementById('claim-person').value.trim();
+            const date = document.getElementById('claim-date').value;
+            const amount = Number(document.getElementById('claim-amount').value) || 0;
+            const desc = document.getElementById('claim-desc').value.trim();
+
             appState.claims.unshift({
                 id: 'cl_' + Date.now(),
-                person: document.getElementById('claim-person').value.trim(),
-                date: document.getElementById('claim-date').value,
-                amount: Number(document.getElementById('claim-amount').value),
-                desc: document.getElementById('claim-desc').value.trim(),
-                status: 'PENDING'
+                date,
+                person,
+                desc,
+                amount,
+                status: 'PENDING',
+                linkedTxId: null
             });
+
             saveState();
             closeModal('claim-modal');
             renderAll();
-            showToast('Catatan piutang berhasil ditambahkan!');
+            showToast('Catatan piutang / claim ditambahkan!');
         }
 
         function settleClaim(id) {
             const claim = appState.claims.find(c => c.id === id);
-            if (!claim) return;
-            claim.status = 'PAID';
+            if (!claim || claim.status === 'PAID') return;
 
-            // Automatically credit back to primary account
-            const defaultAcc = appState.accounts[0]?.id || 'acc_bca';
+            claim.status = 'PAID';
+            const targetAccount = appState.accounts[0]?.id || 'acc_bca';
+
             appState.transactions.unshift({
-                id: 'tx_' + Date.now(),
-                date: new Date().toISOString().split('T')[0],
+                id: 'tx_settle_' + Date.now(),
+                date: new Date().toISOString().slice(0, 10),
                 type: 'INCOME',
-                category: 'Pelunasan Piutang',
-                desc: `Pelunasan Claim: ${claim.person} (${claim.desc})`,
-                accountId: defaultAcc,
+                category: 'Pelunasan Piutang / Claim',
+                desc: `Pelunasan: ${claim.desc} (${claim.person})`,
+                accountId: targetAccount,
                 toAccountId: null,
                 amount: claim.amount
             });
 
             saveState();
             renderAll();
-            showToast('Piutang lunas & saldo otomatis bertambah!');
+            showToast(`Claim ${claim.person} lunas & saldo masuk ke ${getAccountName(targetAccount)}!`);
         }
 
         function deleteClaim(id) {
             appState.claims = appState.claims.filter(c => c.id !== id);
             saveState();
             renderAll();
-            showToast('Data piutang dihapus.', 'info');
+            showToast('Catatan piutang dihapus.');
         }
 
         function openResetModal() {
@@ -1323,18 +1382,95 @@
         }
 
         function confirmClearAllData() {
-            appState.accounts.forEach(acc => acc.initialBalance = 0);
             appState.transactions = [];
             appState.claims = [];
+            appState.accounts.forEach(a => a.initialBalance = 0);
             saveState();
-            renderAll();
             closeModal('reset-modal');
-            showToast('Semua data berhasil dikosongkan. Siap digunakan!');
+            renderAll();
+            showToast('Semua data dikosongkan ke Rp0. Siap untuk Import CSV!', 'info');
         }
 
         // =========================================================================
         // 6. CSV EXPORT & IMPORT (Spreadsheet Compatibility)
         // =========================================================================
+        function parseFlexibleDate(raw) {
+            if (!raw) return null;
+            const s = raw.trim();
+            // Format YYYY-MM-DD or YYYY/MM/DD
+            let m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
+            if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+
+            // Format DD/MM/YYYY or DD-MM-YYYY
+            m = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/);
+            if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+
+            // Format DD MMM YYYY (Indonesia/English)
+            const monthMap = {
+                jan: '01', januari: '01', feb: '02', februari: '02', mar: '03', maret: '03',
+                apr: '04', april: '04', mei: '05', may: '05', jun: '06', juni: '06',
+                jul: '07', juli: '07', agu: '08', agustus: '08', aug: '08',
+                sep: '09', september: '09', okt: '10', oktober: '10', oct: '10',
+                nov: '11', november: '11', des: '12', desember: '12', dec: '12'
+            };
+            m = s.match(/^(\d{1,2})\s+([a-zA-Z]+)\s+(\d{4})/);
+            if (m && monthMap[m[2].toLowerCase()]) {
+                return `${m[3]}-${monthMap[m[2].toLowerCase()]}-${m[1].padStart(2, '0')}`;
+            }
+            return null;
+        }
+
+        function parseIDRNumber(raw) {
+            if (!raw) return 0;
+            let cleaned = String(raw).replace(/rp|\s/gi, '').trim();
+            if (!cleaned || cleaned === '-') return 0;
+            // Handle Indonesian thousands separator (e.g., 1.500.000 or 1.500.000,00)
+            if (cleaned.includes('.') && cleaned.includes(',')) {
+                cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+            } else if ((cleaned.match(/\./g) || []).length > 1 || /\.\d{3}$/.test(cleaned)) {
+                cleaned = cleaned.replace(/\./g, '');
+            } else if ((cleaned.match(/,/g) || []).length > 1 || /,\d{3}$/.test(cleaned)) {
+                cleaned = cleaned.replace(/,/g, '');
+            }
+            const num = parseFloat(cleaned.replace(/[^0-9.-]/g, ''));
+            return isNaN(num) ? 0 : Math.abs(num);
+        }
+
+        function splitCSVLine(line, delimiter) {
+            const result = [];
+            let current = '';
+            let inQuotes = false;
+            for (let i = 0; i < line.length; i++) {
+                const char = line[i];
+                if (char === '"') {
+                    inQuotes = !inQuotes;
+                } else if (char === delimiter && !inQuotes) {
+                    result.push(current.trim());
+                    current = '';
+                } else {
+                    current += char;
+                }
+            }
+            result.push(current.trim());
+            return result.map(c => c.replace(/^"|"$/g, '').trim());
+        }
+
+        function resolveAccountByName(name) {
+            if (!name) return appState.accounts[0]?.id || 'acc_bca';
+            const cleanName = name.trim();
+            let existing = appState.accounts.find(a => a.name.toLowerCase() === cleanName.toLowerCase());
+            if (!existing) {
+                existing = {
+                    id: 'acc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                    name: cleanName,
+                    initialBalance: 0,
+                    color: 'from-brand-500 to-indigo-600'
+                };
+                appState.accounts.push(existing);
+            }
+            return existing.id;
+        }
+
         function exportLedgerCSV() {
             const headers = ['Tanggal', 'Tipe', 'Kategori', 'Keterangan', 'Rekening_Asal', 'Rekening_Tujuan', 'Nominal'];
             const rows = appState.transactions.map(t => [
@@ -1358,55 +1494,115 @@
             showToast('File CSV Buku Besar berhasil diunduh!');
         }
 
-        function handleCSVImport(event) {
-            const file = event.target.files[0];
-            if (!file) return;
+        async function handleCSVImport(event) {
+            const files = Array.from(event.target.files || []);
+            if (files.length === 0) return;
 
-            const reader = new FileReader();
-            reader.onload = function (e) {
-                try {
-                    const lines = e.target.result.split(/\r?\n/).filter(line => line.trim() !== '');
-                    let importedCount = 0;
+            let totalImported = 0;
 
-                    for (let i = 1; i < lines.length; i++) {
-                        const cols = lines[i].split(',').map(c => c.replace(/^"|"$/g, '').trim());
-                        if (cols.length >= 4) {
-                            const dateVal = cols[0].match(/^\d{4}-\d{2}-\d{2}$/) ? cols[0] : new Date().toISOString().split('T')[0];
-                            const rawType = (cols[1] || 'EXPENSE').toUpperCase();
-                            const validType = ['INCOME', 'EXPENSE', 'TRANSFER', 'CLAIM'].includes(rawType) ? rawType : 'EXPENSE';
-                            const amountVal = Math.abs(Number(String(cols[cols.length - 1]).replace(/[^0-9.-]+/g, ''))) || 0;
+            for (const file of files) {
+                const text = await file.text();
+                const lines = text.split(/\r?\n/).filter(line => line.trim() !== '');
+                if (lines.length < 2) continue;
 
-                            if (amountVal > 0) {
-                                appState.transactions.unshift({
-                                    id: 'tx_imp_' + Date.now() + '_' + i,
-                                    date: dateVal,
-                                    type: validType,
-                                    category: cols[2] || 'Umum',
-                                    desc: cols[3] || 'Import Spreadsheet',
-                                    accountId: appState.accounts[0]?.id || 'acc_bca',
-                                    toAccountId: null,
-                                    amount: amountVal
-                                });
-                                importedCount++;
-                            }
+                const delimiter = (lines[0].match(/;/g) || []).length > (lines[0].match(/,/g) || []).length ? ';' : ',';
+                let headerIdx = 0;
+                let headers = [];
+
+                // Find actual header row in spreadsheet CSV
+                for (let i = 0; i < Math.min(lines.length, 10); i++) {
+                    const cols = splitCSVLine(lines[i], delimiter).map(h => h.toLowerCase());
+                    if (cols.some(c => c.includes('tanggal') || c.includes('date') || c.includes('keterangan') || c.includes('nominal') || c.includes('debit'))) {
+                        headerIdx = i;
+                        headers = cols;
+                        break;
+                    }
+                }
+
+                const idxDate = headers.findIndex(h => h.includes('tanggal') || h.includes('date'));
+                const idxType = headers.findIndex(h => h.includes('tipe') || h.includes('jenis') || h.includes('arus'));
+                const idxCat = headers.findIndex(h => h.includes('kategori') || h.includes('pos'));
+                const idxDesc = headers.findIndex(h => h.includes('keterangan') || h.includes('deskripsi') || h.includes('uraian') || h.includes('catatan'));
+                const idxAcc = headers.findIndex(h => h.includes('rekening') || h.includes('akun') || h.includes('dompet') || h.includes('sumber'));
+                const idxToAcc = headers.findIndex(h => h.includes('tujuan'));
+                const idxDebit = headers.findIndex(h => h.includes('debit') || h.includes('masuk'));
+                const idxKredit = headers.findIndex(h => h.includes('kredit') || h.includes('keluar'));
+                const idxNominal = headers.findIndex(h => h.includes('nominal') || h.includes('jumlah') || h.includes('amount'));
+
+                for (let i = headerIdx + 1; i < lines.length; i++) {
+                    const cols = splitCSVLine(lines[i], delimiter);
+                    const dateVal = parseFlexibleDate(idxDate >= 0 ? cols[idxDate] : cols[0]);
+                    if (!dateVal) continue;
+
+                    let amountVal = 0;
+                    let txType = 'EXPENSE';
+
+                    const debitVal = idxDebit >= 0 ? parseIDRNumber(cols[idxDebit]) : 0;
+                    const kreditVal = idxKredit >= 0 ? parseIDRNumber(cols[idxKredit]) : 0;
+                    const nomVal = idxNominal >= 0 ? parseIDRNumber(cols[idxNominal]) : 0;
+
+                    if (debitVal > 0 && kreditVal === 0) {
+                        amountVal = debitVal;
+                        txType = 'INCOME';
+                    } else if (kreditVal > 0 && debitVal === 0) {
+                        amountVal = kreditVal;
+                        txType = 'EXPENSE';
+                    } else if (nomVal > 0) {
+                        amountVal = nomVal;
+                    } else {
+                        // Fallback: check last numeric column
+                        for (let c = cols.length - 1; c >= 1; c--) {
+                            const n = parseIDRNumber(cols[c]);
+                            if (n > 0) { amountVal = n; break; }
                         }
                     }
 
-                    saveState();
-                    renderAll();
-                    showToast(`Berhasil mengimpor ${importedCount} transaksi dari CSV!`);
-                } catch (err) {
-                    showToast('Format CSV tidak dikenali. Pastikan kolom sesuai.', 'error');
+                    if (amountVal <= 0) continue;
+
+                    const rawType = (idxType >= 0 ? cols[idxType] : '').toUpperCase();
+                    if (rawType.includes('MASUK') || rawType === 'INCOME' || rawType.includes('PEMASUKAN')) txType = 'INCOME';
+                    else if (rawType.includes('MUTASI') || rawType === 'TRANSFER' || rawType.includes('PINDAH')) txType = 'TRANSFER';
+                    else if (rawType.includes('CLAIM') || rawType.includes('TALANGAN') || rawType.includes('PIUTANG')) txType = 'CLAIM';
+                    else if (rawType.includes('KELUAR') || rawType === 'EXPENSE' || rawType.includes('PENGELUARAN')) txType = 'EXPENSE';
+
+                    const accName = idxAcc >= 0 ? cols[idxAcc] : '';
+                    const toAccName = idxToAcc >= 0 ? cols[idxToAcc] : '';
+                    const categoryVal = (idxCat >= 0 && cols[idxCat]) ? cols[idxCat] : (txType === 'INCOME' ? 'Pemasukan' : 'Umum');
+                    const descVal = (idxDesc >= 0 && cols[idxDesc]) ? cols[idxDesc] : categoryVal;
+
+                    appState.transactions.push({
+                        id: 'tx_imp_' + Date.now() + '_' + i + '_' + Math.random().toString(36).slice(2, 5),
+                        date: dateVal,
+                        type: txType,
+                        category: categoryVal,
+                        desc: descVal,
+                        accountId: resolveAccountByName(accName),
+                        toAccountId: txType === 'TRANSFER' && toAccName ? resolveAccountByName(toAccName) : null,
+                        amount: amountVal
+                    });
+                    totalImported++;
                 }
-                event.target.value = '';
-            };
-            reader.readAsText(file);
+            }
+
+            if (totalImported > 0) {
+                appState.transactions.sort((a, b) => new Date(b.date) - new Date(a.date));
+                saveState();
+                renderAll();
+                showToast(`Berhasil mengimpor ${totalImported} transaksi asli dari spreadsheet!`);
+            } else {
+                showToast('Tidak ada baris transaksi valid yang ditemukan di file CSV.', 'error');
+            }
+
+            event.target.value = '';
         }
 
         // =========================================================================
         // 7. INITIALIZATION
         // =========================================================================
         window.addEventListener('DOMContentLoaded', () => {
+            if (localStorage.getItem('fintrack_theme') === 'dark') {
+                document.documentElement.classList.add('dark');
+            }
             switchTab('dashboard');
             lucide.createIcons();
         });
