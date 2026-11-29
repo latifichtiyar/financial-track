@@ -1871,9 +1871,14 @@
                         appState.accounts = appState.accounts.filter(a => !defaultSeedIds.includes(a.id) || syncedTransactions.some(t => t.accountId === a.id || t.toAccountId === a.id));
                     }
 
-                    const newSorted = syncedTransactions.sort((a, b) => new Date(b.date) - new Date(a.date));
-                    const oldSignature = JSON.stringify(appState.transactions.map(t => `${t.date}|${t.desc}|${t.amount}`));
-                    const newSignature = JSON.stringify(newSorted.map(t => `${t.date}|${t.desc}|${t.amount}`));
+                    // Sort by date descending, then by rowNumber descending (newest bottom row in sheet appears first)
+                    const newSorted = syncedTransactions.sort((a, b) => {
+                        const dateDiff = new Date(b.date) - new Date(a.date);
+                        if (dateDiff !== 0) return dateDiff;
+                        return (b.rowNumber || 0) - (a.rowNumber || 0);
+                    });
+                    const oldSignature = JSON.stringify(appState.transactions.map(t => `${t.id}|${t.date}|${t.desc}|${t.amount}|${t.type}`));
+                    const newSignature = JSON.stringify(newSorted.map(t => `${t.id}|${t.date}|${t.desc}|${t.amount}|${t.type}`));
 
                     if (oldSignature !== newSignature) {
                         appState.transactions = newSorted;
@@ -1890,57 +1895,4 @@
                     throw new Error(result.message || 'Format respons tidak valid');
                 }
             } catch (err) {
-                console.error('Sync pull error:', err);
-                updateSyncStatusUI('Koneksi Sync terganggu. Pastikan akses Apps Script = "Anyone".', false, false);
-                if (showNotification) {
-                    showToast('Gagal sinkron dari Google Sheets. Cek izin deployment.', 'error');
-                }
-            } finally {
-                isCurrentlySyncing = false;
-            }
-        }
-
-        function startBackgroundAutoSync() {
-            stopBackgroundAutoSync();
-            if (!getSyncUrl()) return;
-
-            // Auto-pull every 15 seconds while app is open
-            autoSyncInterval = setInterval(() => {
-                if (!document.hidden) {
-                    pullFromGoogleSheets(false);
-                }
-            }, 15000);
-        }
-
-        function stopBackgroundAutoSync() {
-            if (autoSyncInterval) {
-                clearInterval(autoSyncInterval);
-                autoSyncInterval = null;
-            }
-        }
-
-        // Auto-sync immediately when user switches back to this tab/app on mobile or desktop
-        document.addEventListener('visibilitychange', () => {
-            if (!document.hidden && getSyncUrl()) {
-                pullFromGoogleSheets(false);
-            }
-        });
-
-        // =========================================================================
-        // 8. INITIALIZATION
-        // =========================================================================
-        window.addEventListener('DOMContentLoaded', () => {
-            if (localStorage.getItem('fintrack_theme') === 'dark') {
-                document.documentElement.classList.add('dark');
-            }
-            switchTab('dashboard');
-            lucide.createIcons();
-
-            if (getSyncUrl()) {
-                pullFromGoogleSheets(false);
-                startBackgroundAutoSync();
-            }
-        });
-    </script>
-</body>
-</html>
+// ... existing code ... -->
