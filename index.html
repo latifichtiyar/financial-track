@@ -844,7 +844,12 @@
             const calcPureExpense = periodTxs.filter(t => t.type === 'EXPENSE').reduce((sum, t) => sum + Math.abs(Number(t.amount) || 0), 0);
 
             const pureIncome = (isAllPeriod && sheetKpi.pureIncome !== null && sheetKpi.pureIncome !== undefined)
-                    const netCashflow = pureIncome - pureExpense;
+                ? sheetKpi.pureIncome
+                : calcPureIncome;
+            const pureExpense = (isAllPeriod && sheetKpi.pureExpense !== null && sheetKpi.pureExpense !== undefined)
+                ? sheetKpi.pureExpense
+                : calcPureExpense;
+            const netCashflow = pureIncome - pureExpense;
 
             const periodFilterVal = document.getElementById('period-filter').value;
             const activeClaims = appState.claims.filter(c => {
