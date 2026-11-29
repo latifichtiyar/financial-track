@@ -39,7 +39,6 @@
         }
     </script>
     <style>
-        /* Custom Scrollbar & Smooth Touch Utilities */
         body {
             -webkit-tap-highlight-color: transparent;
             overscroll-behavior-y: none;
@@ -55,7 +54,6 @@
             backdrop-filter: blur(12px);
             -webkit-backdrop-filter: blur(12px);
         }
-        /* Number tabular figures for clean ledger alignment */
         .tabular-nums {
             font-variant-numeric: tabular-nums;
         }
@@ -63,10 +61,10 @@
 </head>
 <body class="bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200 min-h-screen pb-24 md:pb-8">
 
-    <!-- Toast Notification Container (Replaces alert()) -->
+    <!-- Toast Notification Container -->
     <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
 
-    <!-- Top Navigation Bar (Desktop & Mobile Header) -->
+    <!-- Top Navigation Bar -->
     <header class="sticky top-0 z-30 bg-white/85 dark:bg-slate-900/85 glass-nav border-b border-slate-200 dark:border-slate-800">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
             <!-- Brand Logo -->
@@ -128,7 +126,7 @@
         <!-- ========================================== -->
         <section id="tab-dashboard" class="tab-content space-y-6">
             
-            <!-- Top KPI Cards (Matches Sheet: Dashboard & Laporan) -->
+            <!-- Top KPI Cards -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <!-- Total Saldo Semua Rekening -->
                 <div class="bg-gradient-to-br from-slate-900 to-slate-800 dark:from-brand-950 dark:to-slate-900 text-white p-5 rounded-2xl shadow-lg border border-slate-700/50 relative overflow-hidden">
@@ -563,7 +561,755 @@
     </div>
 
     <script>
-// ... existing code ... -->
+        // =========================================================================
+        // 1. STATE MANAGEMENT & DEFAULT SEED DATA (Mirrors Financial Tracking 2027)
+        // =========================================================================
+        const STORAGE_KEY = 'fintrack_2027_ledger_data_v1';
+
+        const defaultState = {
+            accounts: [
+                { id: 'acc_bca', name: 'Bank BCA', initialBalance: 3500000, color: 'from-blue-600 to-blue-700' },
+                { id: 'acc_mandiri', name: 'Bank Mandiri', initialBalance: 2200000, color: 'from-amber-500 to-yellow-600' },
+                { id: 'acc_jago', name: 'Bank Jago', initialBalance: 1281547, color: 'from-purple-600 to-indigo-600' },
+                { id: 'acc_gopay', name: 'GoPay / E-Wallet', initialBalance: 350000, color: 'from-emerald-500 to-teal-600' },
+                { id: 'acc_cash', name: 'Dompet Tunai', initialBalance: 150000, color: 'from-slate-600 to-slate-700' }
+            ],
+            budgets: [
+                { id: 'b_1', category: 'Makan & Minum', limit: 2500000 },
+                { id: 'b_2', category: 'Transportasi & BBM', limit: 1200000 },
+                { id: 'b_3', category: 'Tagihan & Utilitas', limit: 1800000 },
+                { id: 'b_4', category: 'Belanja Kebutuhan', limit: 1500000 },
+                { id: 'b_5', category: 'Hiburan & Lifestyle', limit: 1000000 }
+            ],
+            incomeCategories: ['Gaji Utama', 'Bonus & Insentif', 'Hasil Investasi', 'Freelance / Side Hustle', 'Lainnya'],
+            transactions: [
+                { id: 'tx_1', date: '2027-01-05', type: 'INCOME', category: 'Gaji Utama', desc: 'Gaji Bulanan Januari 2027', accountId: 'acc_bca', toAccountId: null, amount: 4093736 },
+                { id: 'tx_2', date: '2027-01-08', type: 'EXPENSE', category: 'Tagihan & Utilitas', desc: 'Listrik, Internet & Air', accountId: 'acc_bca', toAccountId: null, amount: 1650000 },
+                { id: 'tx_3', date: '2027-01-12', type: 'TRANSFER', category: 'Mutasi Rekening', desc: 'Top Up E-Wallet & Pos Harian', accountId: 'acc_bca', toAccountId: 'acc_gopay', amount: 1000000 },
+                { id: 'tx_4', date: '2027-01-15', type: 'EXPENSE', category: 'Makan & Minum', desc: 'Belanja Groceries & Makan Mingguan', accountId: 'acc_mandiri', toAccountId: null, amount: 2345545 },
+                { id: 'tx_5', date: '2027-01-19', type: 'EXPENSE', category: 'Transportasi & BBM', desc: 'BBM & Tol Bulanan', accountId: 'acc_gopay', toAccountId: null, amount: 1150000 },
+                { id: 'tx_6', date: '2027-01-22', type: 'EXPENSE', category: 'Belanja Kebutuhan', desc: 'Perlengkapan Rumah Tangga', accountId: 'acc_jago', toAccountId: null, amount: 2050000 },
+                { id: 'tx_7', date: '2027-01-25', type: 'CLAIM', category: 'Reimbursement', desc: 'Talangan Makan Meeting Klien', accountId: 'acc_bca', toAccountId: null, amount: 450000, person: 'Kantor Pusat' }
+            ],
+            claims: [
+                { id: 'cl_1', date: '2027-01-25', person: 'Kantor Pusat', desc: 'Talangan Makan Meeting Klien', amount: 450000, status: 'PENDING', linkedTxId: 'tx_7' },
+                { id: 'cl_2', date: '2027-01-18', person: 'Rizky Pratama', desc: 'Patungan Tiket Konser', amount: 350000, status: 'PENDING', linkedTxId: null }
+            ]
+        };
+
+        let appState = loadState();
+        let expenseChartInstance = null;
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) {
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(defaultState));
+                    return JSON.parse(JSON.stringify(defaultState));
+                }
+                return JSON.parse(raw);
+            } catch (e) {
+                console.error('Gagal memuat state:', e);
+                return JSON.parse(JSON.stringify(defaultState));
+            }
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            } catch (e) {
+                showToast('Gagal menyimpan data ke browser.', 'error');
+            }
+        }
+
+        // =========================================================================
+        // 2. UTILITIES & FORMATTING
+        // =========================================================================
+        function formatIDR(num) {
+            const val = Number(num) || 0;
+            const prefix = val < 0 ? '-Rp' : 'Rp';
+            return prefix + Math.abs(Math.round(val)).toLocaleString('id-ID');
+        }
+
+        function formatDateID(dateStr) {
+            if (!dateStr) return '-';
+            const [y, m, d] = dateStr.split('-');
+            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+            return `${d} ${months[parseInt(m, 10) - 1] || m} ${y}`;
+        }
+
+        function getAccountName(id) {
+            const acc = appState.accounts.find(a => a.id === id);
+            return acc ? acc.name : 'Akun Dihapus';
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgColors = {
+                success: 'bg-slate-900 dark:bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white',
+                info: 'bg-brand-600 text-white'
+            };
+            toast.className = `${bgColors[type] || bgColors.success} px-4 py-3 rounded-2xl shadow-xl text-xs font-semibold flex items-center gap-2.5 transform transition-all duration-300 translate-y-2 opacity-0 pointer-events-auto`;
+            toast.innerHTML = `<i data-lucide="${type === 'error' ? 'alert-circle' : 'check-circle-2'}" class="w-4 h-4 shrink-0"></i><span>${message}</span>`;
+            container.appendChild(toast);
+            lucide.createIcons();
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', '-translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // =========================================================================
+        // 3. CORE FINANCIAL CALCULATIONS (LEDGER ENGINE)
+        // =========================================================================
+        function calculateAccountBalances() {
+            const balances = {};
+            appState.accounts.forEach(acc => {
+                balances[acc.id] = Number(acc.initialBalance) || 0;
+            });
+
+            appState.transactions.forEach(tx => {
+                const amt = Number(tx.amount) || 0;
+                if (tx.type === 'INCOME') {
+                    if (balances[tx.accountId] !== undefined) balances[tx.accountId] += amt;
+                } else if (tx.type === 'EXPENSE' || tx.type === 'CLAIM') {
+                    if (balances[tx.accountId] !== undefined) balances[tx.accountId] -= amt;
+                } else if (tx.type === 'TRANSFER') {
+                    if (balances[tx.accountId] !== undefined) balances[tx.accountId] -= amt;
+                    if (balances[tx.toAccountId] !== undefined) balances[tx.toAccountId] += amt;
+                }
+            });
+
+            return balances;
+        }
+
+        function getFilteredTransactions() {
+            const period = document.getElementById('period-filter').value;
+            return appState.transactions
+                .filter(tx => period === 'ALL' || tx.date.startsWith(period))
+                .sort((a, b) => new Date(b.date) - new Date(a.date));
+        }
+
+        // =========================================================================
+        // 4. UI RENDERING FUNCTIONS
+        // =========================================================================
+        function renderAll() {
+            populateDropdowns();
+            renderDashboard();
+            renderLedger();
+            renderBudgets();
+            renderClaims();
+            lucide.createIcons();
+        }
+
+        function renderDashboard() {
+            const balances = calculateAccountBalances();
+            const totalBalance = Object.values(balances).reduce((sum, v) => sum + v, 0);
+
+            const periodTxs = getFilteredTransactions();
+            const pureIncome = periodTxs
+                .filter(t => t.type === 'INCOME')
+                .reduce((sum, t) => sum + Number(t.amount), 0);
+            const pureExpense = periodTxs
+                .filter(t => t.type === 'EXPENSE')
+                .reduce((sum, t) => sum + Number(t.amount), 0);
+            const netCashflow = pureIncome - pureExpense;
+
+            const pendingClaims = appState.claims.filter(c => c.status === 'PENDING');
+            const totalPendingClaims = pendingClaims.reduce((sum, c) => sum + Number(c.amount), 0);
+
+            // Update KPI Cards
+            document.getElementById('kpi-total-balance').textContent = formatIDR(totalBalance);
+            document.getElementById('kpi-pure-income').textContent = formatIDR(pureIncome);
+            document.getElementById('kpi-pure-expense').textContent = formatIDR(pureExpense);
+
+            const netEl = document.getElementById('kpi-net-cashflow');
+            netEl.textContent = (netCashflow >= 0 ? '+' : '') + formatIDR(netCashflow);
+            netEl.className = `font-semibold tabular-nums ${netCashflow >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`;
+
+            document.getElementById('kpi-active-claims').textContent = formatIDR(totalPendingClaims);
+            document.getElementById('kpi-claims-count').textContent = `${pendingClaims.length} tagihan menunggu pelunasan`;
+
+            // Render Accounts Grid
+            const accountsGrid = document.getElementById('accounts-grid');
+            accountsGrid.innerHTML = appState.accounts.map(acc => {
+                const bal = balances[acc.id] || 0;
+                return `
+                    <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm hover:border-brand-300 dark:hover:border-brand-700 transition-all">
+                        <div class="flex items-center gap-2 mb-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-r ${acc.color || 'from-brand-500 to-indigo-600'}"></span>
+                            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">${acc.name}</span>
+                        </div>
+                        <div class="font-display font-bold text-base sm:text-lg tabular-nums ${bal < 0 ? 'text-rose-600' : 'text-slate-900 dark:text-white'}">${formatIDR(bal)}</div>
+                    </div>
+                `;
+            }).join('');
+
+            // Render Recent 5 Transactions
+            const recentList = document.getElementById('recent-transactions-list');
+            const recentTxs = periodTxs.slice(0, 5);
+            if (recentTxs.length === 0) {
+                recentList.innerHTML = `<div class="py-10 text-center text-xs text-slate-400">Belum ada transaksi di periode ini.</div>`;
+            } else {
+                recentList.innerHTML = recentTxs.map(tx => {
+                    const badge = getTypeBadge(tx.type);
+                    const isPositive = tx.type === 'INCOME';
+                    const amountText = tx.type === 'TRANSFER'
+                        ? formatIDR(tx.amount)
+                        : (isPositive ? '+' : '-') + formatIDR(tx.amount);
+                    const amountColor = tx.type === 'TRANSFER'
+                        ? 'text-brand-600 dark:text-brand-400'
+                        : (isPositive ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400');
+
+                    return `
+                        <div class="py-3 flex items-center justify-between gap-3">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <div class="w-9 h-9 rounded-xl ${badge.bg} flex items-center justify-center shrink-0">
+                                    <i data-lucide="${badge.icon}" class="w-4 h-4 ${badge.text}"></i>
+                                </div>
+                                <div class="min-w-0">
+                                    <p class="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">${tx.desc}</p>
+                                    <p class="text-[11px] text-slate-400 truncate">${formatDateID(tx.date)} • ${getAccountName(tx.accountId)} ${tx.toAccountId ? '→ ' + getAccountName(tx.toAccountId) : ''}</p>
+                                </div>
+                            </div>
+                            <div class="text-right shrink-0">
+                                <div class="text-sm font-bold tabular-nums ${amountColor}">${amountText}</div>
+                                <span class="text-[10px] font-medium text-slate-400">${tx.category}</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            renderExpenseChart(periodTxs);
+        }
+
+        function renderExpenseChart(periodTxs) {
+            const ctx = document.getElementById('expenseChart');
+            if (!ctx) return;
+
+            const expenses = periodTxs.filter(t => t.type === 'EXPENSE');
+            const grouped = {};
+            expenses.forEach(t => {
+                grouped[t.category] = (grouped[t.category] || 0) + Number(t.amount);
+            });
+
+            const labels = Object.keys(grouped);
+            const data = Object.values(grouped);
+
+            if (expenseChartInstance) {
+                expenseChartInstance.destroy();
+            }
+
+            if (labels.length === 0) {
+                expenseChartInstance = new Chart(ctx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Belum ada pengeluaran'],
+                        datasets: [{ data: [1], backgroundColor: ['#e2e8f0'], borderWidth: 0 }]
+                    },
+                    options: { cutout: '72%', plugins: { legend: { display: false }, tooltip: { enabled: false } } }
+                });
+                return;
+            }
+
+            expenseChartInstance = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: data,
+                        backgroundColor: ['#4f46e5', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6', '#06b6d4'],
+                        borderWidth: 2,
+                        borderColor: document.documentElement.classList.contains('dark') ? '#0f172a' : '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '68%',
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: { boxWidth: 10, font: { size: 11, family: 'Inter' }, color: '#64748b' }
+                        }
+                    }
+                }
+            });
+        }
+
+        function getTypeBadge(type) {
+            switch (type) {
+                case 'INCOME':
+                    return { label: 'Masuk', bg: 'bg-emerald-50 dark:bg-emerald-500/10', text: 'text-emerald-600 dark:text-emerald-400', icon: 'arrow-down-left' };
+                case 'EXPENSE':
+                    return { label: 'Keluar', bg: 'bg-rose-50 dark:bg-rose-500/10', text: 'text-rose-600 dark:text-rose-400', icon: 'arrow-up-right' };
+                case 'TRANSFER':
+                    return { label: 'Mutasi', bg: 'bg-brand-50 dark:bg-brand-500/10', text: 'text-brand-600 dark:text-brand-400', icon: 'arrow-left-right' };
+                case 'CLAIM':
+                    return { label: 'Talangan', bg: 'bg-amber-50 dark:bg-amber-500/10', text: 'text-amber-600 dark:text-amber-400', icon: 'hand-coins' };
+                default:
+                    return { label: type, bg: 'bg-slate-100', text: 'text-slate-600', icon: 'circle' };
+            }
+        }
+
+        function renderLedger() {
+            const search = (document.getElementById('ledger-search').value || '').toLowerCase();
+            const accFilter = document.getElementById('ledger-account-filter').value;
+            const typeFilter = document.getElementById('ledger-type-filter').value;
+
+            const filtered = getFilteredTransactions().filter(tx => {
+                const matchSearch = tx.desc.toLowerCase().includes(search) || tx.category.toLowerCase().includes(search);
+                const matchAcc = accFilter === 'ALL' || tx.accountId === accFilter || tx.toAccountId === accFilter;
+                const matchType = typeFilter === 'ALL' || tx.type === typeFilter;
+                return matchSearch && matchAcc && matchType;
+            });
+
+            const tbody = document.getElementById('ledger-table-body');
+            const mobileList = document.getElementById('ledger-mobile-list');
+
+            if (filtered.length === 0) {
+                const emptyHtml = `<div class="py-12 text-center text-sm text-slate-400">Tidak ada catatan transaksi yang sesuai filter.</div>`;
+                tbody.innerHTML = `<tr><td colspan="8">${emptyHtml}</td></tr>`;
+                mobileList.innerHTML = emptyHtml;
+                return;
+            }
+
+            // Desktop Rows
+            tbody.innerHTML = filtered.map(tx => {
+                const badge = getTypeBadge(tx.type);
+                const debit = tx.type === 'INCOME' ? formatIDR(tx.amount) : '-';
+                const kredit = (tx.type === 'EXPENSE' || tx.type === 'CLAIM') ? formatIDR(tx.amount) : '-';
+                const mutasiNote = tx.type === 'TRANSFER' ? `<span class="text-xs font-semibold text-brand-600 dark:text-brand-400">${formatIDR(tx.amount)}</span>` : '';
+                const accDisplay = tx.type === 'TRANSFER'
+                    ? `${getAccountName(tx.accountId)} → ${getAccountName(tx.toAccountId)}`
+                    : getAccountName(tx.accountId);
+
+                return `
+                    <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                        <td class="py-3.5 px-4 whitespace-nowrap text-xs font-medium text-slate-500">${formatDateID(tx.date)}</td>
+                        <td class="py-3.5 px-4 whitespace-nowrap">
+                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold ${badge.bg} ${badge.text}">
+                                ${badge.label}
+                            </span>
+                        </td>
+                        <td class="py-3.5 px-4 text-xs font-medium text-slate-600 dark:text-slate-300">${tx.category}</td>
+                        <td class="py-3.5 px-4 font-medium text-slate-800 dark:text-slate-100">${tx.desc}</td>
+                        <td class="py-3.5 px-4 text-xs text-slate-500">${accDisplay}</td>
+                        <td class="py-3.5 px-4 text-right font-bold tabular-nums text-emerald-600 dark:text-emerald-400">${debit}</td>
+                        <td class="py-3.5 px-4 text-right font-bold tabular-nums text-rose-600 dark:text-rose-400">${kredit !== '-' ? kredit : mutasiNote}</td>
+                        <td class="py-3.5 px-4 text-center whitespace-nowrap">
+                            <button onclick="deleteTransaction('${tx.id}')" title="Hapus" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            // Mobile Cards
+            mobileList.innerHTML = filtered.map(tx => {
+                const badge = getTypeBadge(tx.type);
+                const isPlus = tx.type === 'INCOME';
+                const accDisplay = tx.type === 'TRANSFER'
+                    ? `${getAccountName(tx.accountId)} → ${getAccountName(tx.toAccountId)}`
+                    : getAccountName(tx.accountId);
+                return `
+                    <div class="p-4 flex items-center justify-between gap-3">
+                        <div class="flex items-start gap-3 min-w-0">
+                            <div class="w-10 h-10 rounded-xl ${badge.bg} flex items-center justify-center shrink-0 mt-0.5">
+                                <i data-lucide="${badge.icon}" class="w-4 h-4 ${badge.text}"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <p class="text-sm font-semibold text-slate-900 dark:text-white truncate">${tx.desc}</p>
+                                <p class="text-xs text-slate-500 mt-0.5">${accDisplay}</p>
+                                <div class="flex items-center gap-2 mt-1">
+                                    <span class="text-[10px] font-medium px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">${tx.category}</span>
+                                    <span class="text-[10px] text-slate-400">${formatDateID(tx.date)}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-right shrink-0 flex flex-col items-end gap-1.5">
+                            <span class="text-sm font-bold tabular-nums ${tx.type === 'TRANSFER' ? 'text-brand-600' : (isPlus ? 'text-emerald-600' : 'text-rose-600')}">
+                                ${tx.type === 'TRANSFER' ? '' : (isPlus ? '+' : '-')}${formatIDR(tx.amount)}
+                            </span>
+                            <button onclick="deleteTransaction('${tx.id}')" class="text-[11px] text-slate-400 hover:text-rose-600 flex items-center gap-1">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Hapus
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderBudgets() {
+            const periodTxs = getFilteredTransactions().filter(t => t.type === 'EXPENSE');
+            let totalLimit = 0;
+            let totalUsed = 0;
+
+            const grid = document.getElementById('budget-grid');
+            grid.innerHTML = appState.budgets.map(b => {
+                const used = periodTxs
+                    .filter(t => t.category.toLowerCase() === b.category.toLowerCase())
+                    .reduce((sum, t) => sum + Number(t.amount), 0);
+                const limit = Number(b.limit) || 1;
+                const pct = Math.min(Math.round((used / limit) * 100), 100);
+                const realPct = Math.round((used / limit) * 100);
+                const remaining = limit - used;
+
+                totalLimit += limit;
+                totalUsed += used;
+
+                let barColor = 'bg-emerald-500';
+                let statusText = 'Aman';
+                let badgeClass = 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400';
+
+                if (realPct >= 100) {
+                    barColor = 'bg-rose-500';
+                    statusText = 'Overbudget';
+                    badgeClass = 'bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400';
+                } else if (realPct >= 80) {
+                    barColor = 'bg-amber-500';
+                    statusText = 'Waspada';
+                    badgeClass = 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400';
+                }
+
+                return `
+                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-center justify-between gap-2 mb-3">
+                                <h4 class="font-display font-bold text-base text-slate-800 dark:text-white">${b.category}</h4>
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-lg ${badgeClass}">${statusText} (${realPct}%)</span>
+                                    <button onclick="deleteBudget('${b.id}')" class="text-slate-400 hover:text-rose-500 p-1"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+                                </div>
+                            </div>
+                            <div class="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mb-3">
+                                <div class="h-full ${barColor} rounded-full transition-all duration-500" style="width: ${pct}%"></div>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
+                            <div>
+                                <span class="text-slate-400 block">Terpakai</span>
+                                <span class="font-bold tabular-nums text-slate-800 dark:text-slate-200">${formatIDR(used)}</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-slate-400 block">${remaining >= 0 ? 'Sisa Budget' : 'Kelebihan'}</span>
+                                <span class="font-bold tabular-nums ${remaining >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}">${formatIDR(Math.abs(remaining))}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            const overallPct = totalLimit > 0 ? Math.round((totalUsed / totalLimit) * 100) : 0;
+            document.getElementById('budget-total-used').textContent = formatIDR(totalUsed);
+            document.getElementById('budget-total-limit').textContent = formatIDR(totalLimit);
+            document.getElementById('budget-total-pct').textContent = `${overallPct}%`;
+            document.getElementById('budget-total-bar').style.width = `${Math.min(overallPct, 100)}%`;
+        }
+
+        function renderClaims() {
+            const grid = document.getElementById('claims-grid');
+            if (appState.claims.length === 0) {
+                grid.innerHTML = `<div class="col-span-full bg-white dark:bg-slate-900 p-10 rounded-2xl text-center text-sm text-slate-400 border border-slate-200/80 dark:border-slate-800">Belum ada data piutang atau claim reimbursement.</div>`;
+                return;
+            }
+
+            grid.innerHTML = appState.claims.map(c => {
+                const isPaid = c.status === 'PAID';
+                return `
+                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border ${isPaid ? 'border-emerald-200/70 dark:border-emerald-900/40 opacity-75' : 'border-amber-200/80 dark:border-amber-800/50'} shadow-sm flex flex-col justify-between gap-4">
+                        <div class="flex items-start justify-between gap-3">
+                            <div>
+                                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-bold ${isPaid ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400' : 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400'}">
+                                    ${isPaid ? '✓ Lunas' : '⏳ Belum Dibayar'}
+                                </span>
+                                <h4 class="font-display font-bold text-base mt-2 text-slate-900 dark:text-white">${c.person}</h4>
+                                <p class="text-xs text-slate-500 mt-0.5">${c.desc}</p>
+                                <p class="text-[11px] text-slate-400 mt-1">Tanggal: ${formatDateID(c.date)}</p>
+                            </div>
+                            <div class="text-right">
+                                <span class="font-display font-extrabold text-lg tabular-nums text-slate-900 dark:text-white">${formatIDR(c.amount)}</span>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                            <button onclick="deleteClaim('${c.id}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-400 hover:text-rose-600">Hapus</button>
+                            ${!isPaid ? `
+                                <button onclick="settleClaim('${c.id}')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm">
+                                    <i data-lucide="check-circle" class="w-3.5 h-3.5"></i> Tandai Lunas & Masuk Saldo
+                                </button>
+                            ` : ''}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // =========================================================================
+        // 5. INTERACTIONS & CRUD OPERATIONS
+        // =========================================================================
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+
+            // Desktop nav styling
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                if (btn.dataset.tab === tabName) {
+                    btn.classList.add('bg-white', 'dark:bg-slate-900', 'text-brand-600', 'dark:text-brand-400', 'shadow-sm');
+                    btn.classList.remove('text-slate-600', 'dark:text-slate-300');
+                } else {
+                    btn.classList.remove('bg-white', 'dark:bg-slate-900', 'text-brand-600', 'dark:text-brand-400', 'shadow-sm');
+                    btn.classList.add('text-slate-600', 'dark:text-slate-300');
+                }
+            });
+
+            // Mobile nav styling
+            document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
+                if (btn.dataset.tab === tabName) {
+                    btn.classList.add('text-brand-600', 'dark:text-brand-400');
+                    btn.classList.remove('text-slate-500', 'dark:text-slate-400');
+                } else {
+                    btn.classList.remove('text-brand-600', 'dark:text-brand-400');
+                    btn.classList.add('text-slate-500', 'dark:text-slate-400');
+                }
+            });
+
+            renderAll();
+        }
+
+        function toggleDarkMode() {
+            document.documentElement.classList.toggle('dark');
+            renderAll();
+        }
+
+        function populateDropdowns() {
+            const accOptions = appState.accounts.map(a => `<option value="${a.id}">${a.name}</option>`).join('');
+            document.getElementById('tx-account').innerHTML = accOptions;
+            document.getElementById('tx-to-account').innerHTML = accOptions;
+            document.getElementById('ledger-account-filter').innerHTML = `<option value="ALL">Semua Rekening</option>` + accOptions;
+            updateCategoryDropdown();
+        }
+
+        function updateCategoryDropdown() {
+            const typeEl = document.querySelector('input[name="tx-type"]:checked');
+            const type = typeEl ? typeEl.value : 'EXPENSE';
+            const catSelect = document.getElementById('tx-category');
+
+            if (type === 'INCOME') {
+                catSelect.innerHTML = appState.incomeCategories.map(c => `<option value="${c}">${c}</option>`).join('');
+            } else if (type === 'CLAIM') {
+                catSelect.innerHTML = `<option value="Reimbursement">Reimbursement / Talangan</option><option value="Pinjaman Teman">Pinjaman Teman</option>`;
+            } else {
+                catSelect.innerHTML = appState.budgets.map(b => `<option value="${b.category}">${b.category}</option>`).join('') + `<option value="Lain-lain">Lain-lain</option>`;
+            }
+        }
+
+        function toggleTransferFields() {
+            const type = document.querySelector('input[name="tx-type"]:checked').value;
+            const toAccWrap = document.getElementById('tx-to-account-wrapper');
+            const catWrap = document.getElementById('tx-category-wrapper');
+            const claimWrap = document.getElementById('tx-claim-person-wrapper');
+            const accLabel = document.getElementById('tx-account-label');
+
+            toAccWrap.classList.toggle('hidden', type !== 'TRANSFER');
+            catWrap.classList.toggle('hidden', type === 'TRANSFER');
+            claimWrap.classList.toggle('hidden', type !== 'CLAIM');
+            accLabel.textContent = type === 'TRANSFER' ? 'Dari Rekening Asal' : 'Rekening / Dompet';
+
+            updateCategoryDropdown();
+        }
+
+        function openTransactionModal() {
+            document.getElementById('tx-form').reset();
+            document.getElementById('tx-date').value = new Date().toISOString().split('T')[0];
+            toggleTransferFields();
+            document.getElementById('transaction-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+        }
+
+        function saveTransaction(e) {
+            e.preventDefault();
+            const type = document.querySelector('input[name="tx-type"]:checked').value;
+            const date = document.getElementById('tx-date').value;
+            const amount = Number(document.getElementById('tx-amount').value);
+            const accountId = document.getElementById('tx-account').value;
+            const toAccountId = type === 'TRANSFER' ? document.getElementById('tx-to-account').value : null;
+            const category = type === 'TRANSFER' ? 'Mutasi Rekening' : document.getElementById('tx-category').value;
+            const desc = document.getElementById('tx-desc').value.trim();
+            const person = document.getElementById('tx-claim-person').value.trim();
+
+            if (type === 'TRANSFER' && accountId === toAccountId) {
+                showToast('Rekening asal dan tujuan tidak boleh sama!', 'error');
+                return;
+            }
+
+            const newTx = {
+                id: 'tx_' + Date.now(),
+                date,
+                type,
+                category,
+                desc,
+                accountId,
+                toAccountId,
+                amount
+            };
+
+            appState.transactions.unshift(newTx);
+
+            // Auto-create entry in Piutang & Claim Tracker if type is CLAIM
+            if (type === 'CLAIM') {
+                appState.claims.unshift({
+                    id: 'cl_' + Date.now(),
+                    date,
+                    person: person || 'Reimbursement / Piutang',
+                    desc,
+                    amount,
+                    status: 'PENDING',
+                    linkedTxId: newTx.id
+                });
+            }
+
+            saveState();
+            closeModal('transaction-modal');
+            renderAll();
+            showToast('Transaksi berhasil dicatat ke Buku Besar!');
+        }
+
+        function deleteTransaction(id) {
+            appState.transactions = appState.transactions.filter(t => t.id !== id);
+            saveState();
+            renderAll();
+            showToast('Baris transaksi dihapus.', 'info');
+        }
+
+        // Account Management
+        function openAccountModal() {
+            const list = document.getElementById('account-settings-list');
+            list.innerHTML = appState.accounts.map(acc => `
+                <div class="flex items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+                    <div>
+                        <p class="text-xs font-bold text-slate-800 dark:text-white">${acc.name}</p>
+                        <p class="text-[11px] text-slate-400">Saldo Awal: ${formatIDR(acc.initialBalance)}</p>
+                    </div>
+                    <button onclick="deleteAccount('${acc.id}')" class="text-xs text-rose-500 hover:underline font-semibold">Hapus</button>
+                </div>
+            `).join('');
+            document.getElementById('account-modal').classList.remove('hidden');
+        }
+
+        function addNewAccount(e) {
+            e.preventDefault();
+            const name = document.getElementById('new-acc-name').value.trim();
+            const initialBalance = Number(document.getElementById('new-acc-initial').value) || 0;
+            appState.accounts.push({
+                id: 'acc_' + Date.now(),
+                name,
+                initialBalance,
+                color: 'from-indigo-500 to-purple-600'
+            });
+            saveState();
+            document.getElementById('new-acc-name').value = '';
+            document.getElementById('new-acc-initial').value = '';
+            openAccountModal();
+            renderAll();
+            showToast(`Rekening "${name}" ditambahkan!`);
+        }
+
+        function deleteAccount(id) {
+            if (appState.accounts.length <= 1) {
+                showToast('Minimal harus ada 1 rekening aktif.', 'error');
+                return;
+            }
+            appState.accounts = appState.accounts.filter(a => a.id !== id);
+            saveState();
+            openAccountModal();
+            renderAll();
+        }
+
+        // Budget Management
+        function openBudgetModal() {
+            document.getElementById('budget-modal').classList.remove('hidden');
+        }
+
+        function saveBudget(e) {
+            e.preventDefault();
+            const category = document.getElementById('budget-cat-name').value.trim();
+            const limit = Number(document.getElementById('budget-cat-limit').value);
+            const existing = appState.budgets.find(b => b.category.toLowerCase() === category.toLowerCase());
+            if (existing) {
+                existing.limit = limit;
+            } else {
+                appState.budgets.push({ id: 'b_' + Date.now(), category, limit });
+            }
+            saveState();
+            closeModal('budget-modal');
+            renderAll();
+            showToast('Pos anggaran berhasil disimpan!');
+        }
+
+        function deleteBudget(id) {
+            appState.budgets = appState.budgets.filter(b => b.id !== id);
+            saveState();
+            renderAll();
+        }
+
+        // Claims Management
+        function openClaimModal() {
+            document.getElementById('claim-date').value = new Date().toISOString().split('T')[0];
+            document.getElementById('claim-modal').classList.remove('hidden');
+        }
+
+        function saveNewClaim(e) {
+            e.preventDefault();
+            appState.claims.unshift({
+                id: 'cl_' + Date.now(),
+                person: document.getElementById('claim-person').value.trim(),
+                date: document.getElementById('claim-date').value,
+                amount: Number(document.getElementById('claim-amount').value),
+                desc: document.getElementById('claim-desc').value.trim(),
+                status: 'PENDING'
+            });
+            saveState();
+            closeModal('claim-modal');
+            renderAll();
+            showToast('Catatan piutang berhasil ditambahkan!');
+        }
+
+        function settleClaim(id) {
+            const claim = appState.claims.find(c => c.id === id);
+            if (!claim) return;
+            claim.status = 'PAID';
+
+            // Automatically credit back to primary account
+            const defaultAcc = appState.accounts[0]?.id || 'acc_bca';
+            appState.transactions.unshift({
+                id: 'tx_' + Date.now(),
+                date: new Date().toISOString().split('T')[0],
+                type: 'INCOME',
+                category: 'Pelunasan Piutang',
+                desc: `Pelunasan Claim: ${claim.person} (${claim.desc})`,
+                accountId: defaultAcc,
+                toAccountId: null,
+                amount: claim.amount
+            });
+
+            saveState();
+            renderAll();
+            showToast('Piutang lunas & saldo otomatis bertambah!');
+        }
+
         function deleteClaim(id) {
             appState.claims = appState.claims.filter(c => c.id !== id);
             saveState();
@@ -589,4 +1335,81 @@
         // =========================================================================
         // 6. CSV EXPORT & IMPORT (Spreadsheet Compatibility)
         // =========================================================================
-// ... existing code ... -->
+        function exportLedgerCSV() {
+            const headers = ['Tanggal', 'Tipe', 'Kategori', 'Keterangan', 'Rekening_Asal', 'Rekening_Tujuan', 'Nominal'];
+            const rows = appState.transactions.map(t => [
+                t.date,
+                t.type,
+                `"${t.category}"`,
+                `"${t.desc.replace(/"/g, '""')}"`,
+                `"${getAccountName(t.accountId)}"`,
+                t.toAccountId ? `"${getAccountName(t.toAccountId)}"` : '',
+                t.amount
+            ]);
+
+            const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement('a');
+            link.setAttribute('href', encodedUri);
+            link.setAttribute('download', `Buku_Besar_FinTrack_2027_${new Date().toISOString().slice(0, 10)}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast('File CSV Buku Besar berhasil diunduh!');
+        }
+
+        function handleCSVImport(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                try {
+                    const lines = e.target.result.split(/\r?\n/).filter(line => line.trim() !== '');
+                    let importedCount = 0;
+
+                    for (let i = 1; i < lines.length; i++) {
+                        const cols = lines[i].split(',').map(c => c.replace(/^"|"$/g, '').trim());
+                        if (cols.length >= 4) {
+                            const dateVal = cols[0].match(/^\d{4}-\d{2}-\d{2}$/) ? cols[0] : new Date().toISOString().split('T')[0];
+                            const rawType = (cols[1] || 'EXPENSE').toUpperCase();
+                            const validType = ['INCOME', 'EXPENSE', 'TRANSFER', 'CLAIM'].includes(rawType) ? rawType : 'EXPENSE';
+                            const amountVal = Math.abs(Number(String(cols[cols.length - 1]).replace(/[^0-9.-]+/g, ''))) || 0;
+
+                            if (amountVal > 0) {
+                                appState.transactions.unshift({
+                                    id: 'tx_imp_' + Date.now() + '_' + i,
+                                    date: dateVal,
+                                    type: validType,
+                                    category: cols[2] || 'Umum',
+                                    desc: cols[3] || 'Import Spreadsheet',
+                                    accountId: appState.accounts[0]?.id || 'acc_bca',
+                                    toAccountId: null,
+                                    amount: amountVal
+                                });
+                                importedCount++;
+                            }
+                        }
+                    }
+
+                    saveState();
+                    renderAll();
+                    showToast(`Berhasil mengimpor ${importedCount} transaksi dari CSV!`);
+                } catch (err) {
+                    showToast('Format CSV tidak dikenali. Pastikan kolom sesuai.', 'error');
+                }
+                event.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        // =========================================================================
+        // 7. INITIALIZATION
+        // =========================================================================
+        window.addEventListener('DOMContentLoaded', () => {
+            switchTab('dashboard');
+            lucide.createIcons();
+        });
+    </script>
+</body>
+</html>
