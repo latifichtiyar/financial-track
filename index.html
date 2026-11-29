@@ -603,13 +603,25 @@
                 { id: 'acc_dana', name: 'DANA', initialBalance: 0, sheetExactBalance: null, color: '#0ea5e9' }
             ],
             budgets: [
-                { category: 'Makan & Minuman', limit: 2500000 },
-                { category: 'Jajan', limit: 750000 },
-                { category: 'Kopi', limit: 500000 },
-                { category: 'Kebutuhan Pokok & Dapur', limit: 2000000 },
-                { category: 'Biaya Transportasi', limit: 1200000 },
-                { category: 'Biaya Pajak & Administrasi', limit: 300000 },
-                { category: 'Biaya Lain-Lain', limit: 1000000 }
+                { category: 'Kebutuhan Pokok & Dapur', limit: 500000 },
+                { category: 'Makan & Minuman', limit: 450000 },
+                { category: 'Jajan', limit: 200000 },
+                { category: 'Kopi', limit: 150000 },
+                { category: 'Nafkah Istri', limit: 750000 },
+                { category: 'Cicilan & Hutang', limit: 1000000 },
+                { category: 'Biaya Transportasi', limit: 200000 },
+                { category: 'Biaya Parkir', limit: 16000 },
+                { category: 'Biaya Servis Kendaraan', limit: 100000 },
+                { category: 'Biaya Telepon & Internet', limit: 200000 },
+                { category: 'Asuransi Kesehatan (BPJS)', limit: 140000 },
+                { category: 'Perlengkapan Mandi & Laundry', limit: 100000 },
+                { category: 'Skincare & Perawatan', limit: 150000 },
+                { category: 'Fashion & Accessories', limit: 150000 },
+                { category: 'Liburan & Hiburan', limit: 150000 },
+                { category: 'Gift & Sedekah', limit: 150000 },
+                { category: 'Biaya Pajak & Administrasi', limit: 50000 },
+                { category: 'Investment & Tabungan', limit: 500000 },
+                { category: 'Biaya Lain-Lain', limit: 100000 }
             ],
             incomeCategories: ['Gaji Bulanan', 'Bonus / Komisi', 'Hasil Usaha / Side Job', 'Dividen / Bunga', 'Pemasukan Lainnya'],
             transactions: [],
@@ -625,6 +637,11 @@
                 if (raw) {
                     const parsed = JSON.parse(raw);
                     if (!parsed.sheetSummary) parsed.sheetSummary = { totalBalance: null, pureIncome: null, pureExpense: null };
+                    // Migrasikan otomatis jika masih memakai default budget lama (7 item / Makan & Minuman = 2.500.000)
+                    const isLegacyBudget = Array.isArray(parsed.budgets) && parsed.budgets.some(b => b.category === 'Makan & Minuman' && Number(b.limit) === 2500000);
+                    if (!parsed.budgets || parsed.budgets.length === 0 || isLegacyBudget) {
+                        parsed.budgets = JSON.parse(JSON.stringify(defaultState.budgets));
+                    }
                     return parsed;
                 }
             } catch (e) {
@@ -1053,11 +1070,15 @@
             const periodTxs = getFilteredTransactions().filter(t => t.type === 'EXPENSE');
             const grid = document.getElementById('budget-grid');
 
-            // Gabungkan kategori dari Master Budget dengan kategori pengeluaran aktual di Buku Besar jika belum terdaftar
-            const budgetList = [...appState.budgets];
+            // Kategori non-budget operasional (misal: Saldo Awal / Mutasi / Koreksi) tidak ikut dihitung sebagai pos budget
+            const excludedCategories = ['saldo awal', 'transfer antar rekening', 'mutasi', 'koreksi saldo', 'talangan / piutang', 'pelunasan claim'];
+
+            // Gunakan daftar kategori dari Master Budget dan tambahkan kategori pengeluaran operasional lain jika ada
+            const budgetList = appState.budgets.map(b => ({ ...b }));
             periodTxs.forEach(t => {
                 const cat = (t.category || '').trim();
-                if (cat && !budgetList.some(b => b.category.toLowerCase() === cat.toLowerCase())) {
+                const catLower = cat.toLowerCase();
+                if (cat && !excludedCategories.includes(catLower) && !budgetList.some(b => b.category.trim().toLowerCase() === catLower)) {
                     budgetList.push({ category: cat, limit: 0 });
                 }
             });
@@ -1067,22 +1088,29 @@
                     .filter(t => (t.category || '').trim().toLowerCase() === b.category.trim().toLowerCase())
                     .reduce((sum, t) => sum + Math.abs(Number(t.amount) || 0), 0);
                 const limit = Number(b.limit) || 0;
-                const pct = limit > 0 ? Math.min(Math.round((spent / limit) * 100), 100) : (spent > 0 ? 100 : 0);
-                const rawPct = limit > 0 ? Math.round((spent / limit) * 100) : (spent > 0 ? 100 : 0);
+                const rawPctFloat = limit > 0 ? (spent / limit) * 100 : (spent > 0 ? 100 : 0);
+                const barWidth = Math.min(rawPctFloat, 100);
+                const pctDisplay = rawPctFloat.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
                 const remaining = limit - spent;
 
                 let barColor = 'bg-emerald-500';
-                if (rawPct >= 100) barColor = 'bg-rose-500';
-                else if (rawPct >= 80) barColor = 'bg-amber-500';
+                let badgeClass = 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400';
+                if (rawPctFloat > 100) {
+                    barColor = 'bg-rose-500';
+                    badgeClass = 'bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400';
+                } else if (rawPctFloat >= 85) {
+                    barColor = 'bg-amber-500';
+                    badgeClass = 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400';
+                }
 
                 return `
                     <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-3">
-                        <div class="flex items-center justify-between">
-                            <h4 class="text-sm font-bold text-slate-800 dark:text-slate-100">${b.category}</h4>
-                            <span class="text-xs font-semibold px-2 py-0.5 rounded-md ${rawPct >= 100 ? 'bg-rose-50 text-rose-600 dark:bg-rose-500/10' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">${rawPct}%</span>
+                        <div class="flex items-center justify-between gap-2">
+                            <h4 class="text-sm font-bold text-slate-800 dark:text-slate-100 truncate">${b.category}</h4>
+                            <span class="text-xs font-semibold px-2 py-0.5 rounded-md shrink-0 ${badgeClass}">${pctDisplay}</span>
                         </div>
                         <div class="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                            <div class="h-full ${barColor} rounded-full transition-all duration-500" style="width: ${pct}%"></div>
+                            <div class="h-full ${barColor} rounded-full transition-all duration-500" style="width: ${barWidth}%"></div>
                         </div>
                         <div class="flex items-center justify-between text-xs">
                             <div>
@@ -1505,7 +1533,7 @@
                         result.budgetsFromSheet.forEach(sb => {
                             const catName = String(sb.category || '').trim();
                             const limitVal = parseIDRNumber(sb.limit);
-                            if (catName && !catName.toLowerCase().includes('total')) {
+                            if (catName && !catName.toLowerCase().includes('total') && catName.toLowerCase() !== 'saldo awal') {
                                 syncedBudgets.push({ category: catName, limit: limitVal });
                             }
                         });
