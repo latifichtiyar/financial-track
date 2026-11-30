@@ -502,7 +502,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <div class="flex items-center gap-2">
                     <button type="button" onclick="disconnectGoogleSheets()" class="px-3 py-2 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40">Putuskan</button>
-                    <button type="button" onclick="initSheetSchema()" class="px-3 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700" title="Pasang header 10 kolom standar di Google Sheets">Inisialisasi Header Sheet</button>
+                    <button type="button" onclick="forcePushAllMissingTransactions()" class="px-3 py-2 rounded-xl text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/50" title="Kirim ulang transaksi web yang belum masuk ke baris 278+ Spreadsheet">Kirim Data Web ke Sheet</button>
                 </div>
                 <button type="button" onclick="saveGoogleSheetsUrl()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white shadow-sm">Simpan & Aktifkan Auto-Sync</button>
             </div>
@@ -1416,9 +1416,57 @@
             localStorage.setItem(GS_URL_KEY, url);
             closeModal('modal-sync');
             startAutoSyncScheduler();
-            syncLocalUnsentTransactions().then(() => {
-                pullFromGoogleSheets(true);
-            });
+            forcePushAllMissingTransactions();
+        }
+
+        async function forcePushAllMissingTransactions() {
+            const url = getActiveGsUrl();
+            if (!url) {
+                showToast('Masukkan URL Web App terlebih dahulu!', 'error');
+                return;
+            }
+            updateSyncIndicator('syncing');
+            try {
+                const res = await fetch(url + '?t=' + Date.now(), { method: 'GET' });
+                const result = await res.json();
+                const sheetRows = (result && Array.isArray(result.rows)) ? result.rows : [];
+
+                // Kumpulkan tanda unik (tanggal + deskripsi) yang sudah ada di Spreadsheet
+                const existingKeys = new Set();
+                sheetRows.forEach(r => {
+                    const d = parseFlexibleDate(String(r.col1 || r.col0 || ''));
+                    const desc = String(r.col3 || r.col4 || '').trim().toLowerCase();
+                    if (d && desc) existingKeys.add(`${d}_${desc}`);
+                });
+
+                // Cari semua transaksi di web yang belum ada di Spreadsheet (urutkan dari tanggal terlama ke terbaru)
+                const missingTxs = [...appState.transactions]
+                    .filter(tx => {
+                        const key = `${tx.date}_${String(tx.desc || '').trim().toLowerCase()}`;
+                        return !existingKeys.has(key);
+                    })
+                    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || (Number(a.rowNumber) || 0) - (Number(b.rowNumber) || 0));
+
+                if (missingTxs.length > 0) {
+                    showToast(`Mengirim ${missingTxs.length} transaksi ke baris kosong Spreadsheet...`);
+                    for (const tx of missingTxs) {
+                        await pushTransactionToGoogleSheets(tx, false);
+                        await new Promise(r => setTimeout(r, 450));
+                    }
+                    showToast(`${missingTxs.length} transaksi berhasil masuk ke Spreadsheet!`);
+                } else {
+                    showToast('Semua data web sudah ada di Spreadsheet!');
+                }
+                setTimeout(() => pullFromGoogleSheets(false), 1200);
+            } catch (err) {
+                console.error('Force push error:', err);
+                updateSyncIndicator('error', 'Gagal mengirim ke Sheet');
+                showToast('Gagal menyinkronkan ke Spreadsheet.', 'error');
+            }
+        }
+
+        async function syncLocalUnsentTransactions() {
+            await forcePushAllMissingTransactions();
         }
 
         async function syncLocalUnsentTransactions() {
